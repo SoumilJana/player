@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/app"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Versions pinned in TECH-STACK-RESEARCH.md.
+[workspace.dependencies]
+slint = "1.19.1"
+slint-build = "1.19.1"
+
+# Small, fast release builds (rule B1).
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,192 @@
+# Build plan: desktop music app in Rust
+
+_Working name: **TBD** (it must not be "Prism", per [RULES.md](RULES.md) A4). In this file it is called "the app"._
+
+## 1. Goal
+
+A **lightweight desktop music player for Windows, macOS and Linux**, written in **Rust**. It uses Prism
+(`Prism-Fork-WebApp/`, Kotlin, v1.8.5) as its **blueprint**: we re-implement Prism's features and behaviour, and we never copy its Android code.
+Every decision is checked against [RULES.md](RULES.md). The rule that drives the design is **B1: ≤ 1% CPU and ≤ 150 MB RAM
+while playing minimized**.
+
+## 2. Why Rust, and what we gave up
+
+| Gained | Given up |
+|---|---|
+| ~30–80 MB RAM and near-zero idle CPU (B1) | Prism's code can't be compiled in. Every feature is written fresh |
+| Small installers (~15–30 MB) | Yigder's new features don't arrive automatically (see section 9 for how we track them) |
+| No Java runtime to bundle | Slower start: more phases before the app does everything Prism does |
+| One native binary per OS | |
+
+## 3. Technology
+
+| Need | Choice | Notes |
+|---|---|---|
+| UI | **Slint** (declarative, native, GPU or software renderer) | Low memory; redraws only what changes; GPL-3 licence fits ours. Fallback: `iced` |
+| Async runtime | `tokio` (small worker pool) | Kept small to save RAM |
+| YouTube Music: browse, search, library, playlists | **ytmapi-rs** (MIT, active) | Replaced RustyPipe, which has had no release since 2025-04 (see section 3a) |
+| Playable stream URLs | **Our port of Prism's stream resolver** + yt-dlp's EJS solver (`assets/ejs`, Unlicense) run in **rquickjs** | Same method Prism uses today, so we can follow Yigder's fixes when YouTube changes things |
+| Our own InnerTube calls ytmapi-rs lacks | `reqwest` + `serde_json` | Port of Prism's `data/innertube/{InnerTube,YouTubeMusic,Parser}.kt` logic |
+| Audio decode | **Symphonia** (AAC, MP3, FLAC, Vorbis, ALAC) + **`opus`** (libopus) for Opus | Symphonia 0.6 has no Opus decoder. Start with AAC streams (pure Rust); add Opus for higher quality |
+| Audio output | **cpal** | WASAPI (Windows), CoreAudio (macOS), ALSA/PipeWire (Linux) |
+| Resampling | `rubato` | |
+| DSP (EQ, normalize, crossfade, speed/pitch) | our own, ported from Prism's `playback/*Processor.kt` | Runs in the audio thread with zero allocation |
+| Database (history, cache, library) | **SQLite** via `rusqlite` (bundled) | Same idea as Prism's Room schema (`data/db/Database.kt`) |
+| Settings | TOML file via `serde` | |
+| Lyrics | `reqwest` + our parsers | Port of `data/lyrics/*`: LRCLIB, Better Lyrics, NetEase, KuGou, etc.; LRC/TTML/word timing |
+| Images (covers) | `image` + disk cache | Thumbnails decoded at display size only |
+| OS media controls | **`souvlaki`** | Windows SMTC, macOS Now Playing, Linux MPRIS, plus media keys |
+| Tray | `tray-icon` | Close-to-tray keeps only audio running |
+| Spotify import | Web API with the user's own app (PKCE, loopback redirect) | Same approach as Prism's `data/spotify/*`, no server (B2) |
+| Apple Music import | Exported playlist files (CSV/XML) first; MusicKit later if a developer token is available | |
+| Sign-in to YouTube Music | System browser + cookie paste first; embedded webview later only if it can be made light | Never stores cookies outside the app's data folder (B3) |
+| Packaging | `cargo-packager` / `cargo-bundle` | MSI/EXE (Windows), DMG (macOS), AppImage + .deb (Linux) |
+| CI | GitHub Actions on Windows, macOS and Ubuntu runners | Builds all installers |
+
+## 3a. Pinned versions (checked on crates.io, 2026-12-07)
+
+Requires **Rust 1.95 or newer** (Slint's minimum).
+
+| Crate | Version | Fits with the others? |
+|---|---|---|
+| slint | 1.19.1 | Yes. Uses `windows` 0.62, `image` 0.25, `winit` 0.30 |
+| symphonia | 0.6.1 | Yes. Use it directly, not through `rodio` (rodio 0.23 still pulls symphonia 0.5, which would mean two copies) |
+| opus | 0.4.0 | Yes |
+| cpal | 0.18.2 | Yes. `windows` 0.62, same as Slint |
+| rubato | 5.1.0 | Yes |
+| souvlaki | 0.9.3 | Yes. `windows` 0.62. On Linux, use its `zbus` feature (shares zbus 5 with Slint) |
+| tray-icon | 0.28.0 | Yes. Uses `muda` 0.22; keep Slint's own menubar feature off so `muda` 0.21 isn't also pulled in |
+| notify-rust | 4.19.0 | Partly: on Linux it uses zbus 6, which adds a second copy beside Slint's zbus 5. Fine to start with; replace with souvlaki/Slint notifications if size matters |
+| ytmapi-rs | 0.3.4 | Yes. Uses `reqwest` 0.13 and `tokio` 1 |
+| reqwest | 0.13.5 | Yes (matches ytmapi-rs) |
+| rquickjs | 0.15.0 | Yes |
+| tokio | 1.54.1 | Yes |
+| serde / serde_json | 1.0.229 / 1.0.157 | Yes |
+| rusqlite | 0.43.0 (`bundled`) | Yes |
+| image | 0.25.10 | Yes (same as Slint) |
+| scraper | 0.29.0 | Yes |
+| lindera | 7.3.0 | Yes. Its dictionary is large, so load it only when Japanese romanization is on |
+| qrcode | 0.15.0 | Yes |
+| mdns-sd | 0.22.1 | Yes |
+| rspotify | 0.16.1 | Yes |
+| discord-rich-presence | 1.1.0 | Yes |
+| ort | 2.0.0-rc.15 | Pre-release only, and the biggest dependency. Used only for Sing, behind an optional build feature, downloaded on first use like Prism does |
+
+Rejected or replaced:
+- **RustyPipe 0.11.4**: last release 2025-04, last code change 2025-06. Too stale for a service that changes as often as YouTube.
+- **rusty_ytdl 0.7.4**: last release 2024-08.
+- **rodio**: pins an older Symphonia, and it's not needed on top of cpal.
+
+## 4. Architecture
+
+```
+┌──────────────── UI process (Slint) ────────────────┐
+│ screens ← view-models ← app state (single store)    │
+└──────────────┬──────────────────────────────────────┘
+               │ commands / state events (channels)
+┌──────────────▼──────────────────────────────────────┐
+│ core                                                 │
+│  ├─ player: queue, shuffle, repeat, autoplay, radio  │
+│  ├─ audio: fetch → decode → DSP chain → crossfade → cpal │
+│  ├─ sources: ytmusic (ytmapi-rs + ours), local files │
+│  ├─ lyrics: providers + parsers + timing             │
+│  ├─ library: SQLite (history, likes, playlists, cache) │
+│  ├─ recs: mixes, radio, Replay stats (later phases)  │
+│  └─ imports: Spotify, Apple files, YT library        │
+└──────────────────────────────────────────────────────┘
+```
+
+Workspace layout (new repository, `SoumilJana/<app-name>`):
+```
+<app>/
+  Cargo.toml            workspace
+  crates/
+    core/               no UI: player, audio, sources, lyrics, library
+    app/                Slint UI + main binary
+  ui/                   .slint files
+  docs/                 PLAN.md, RULES.md, upstream-tracking.md
+  .github/workflows/    build + package for 3 OSes
+```
+
+**Light by design (B1):**
+- When the window is hidden or minimized, the UI stops: no timers, animations, lyric scrolling or image decoding. The
+  core keeps playing.
+- Audio buffers are bounded (about 10 s ahead). Streams are fetched in ranges, never whole files into RAM.
+- Cover cache: in-memory LRU capped at about 20 MB, the rest on disk.
+- No background jobs while on battery saver. Sync jobs run at low thread priority.
+- A memory/CPU check runs in CI and in a debug overlay, and every release records the numbers.
+
+## 5. Feature map: Prism → the app
+
+| Area | Prism source (blueprint) | Phase |
+|---|---|---|
+| Search, suggestions, result ranking | `data/innertube/SearchRank.kt`, `YouTubeMusic.kt` | 2 |
+| Playback, queue, shuffle, repeat | `playback/PlayerConnection.kt`, `QueueState.kt` | 2 |
+| Home, Explore, charts, moods | `ui/screens/HomeScreen.kt`, `ExploreScreen.kt` | 3 |
+| Album, artist, playlist, podcast pages | `ui/screens/{Collection,Artist,Podcasts}Screen.kt` | 3 |
+| Sign-in, library sync, likes, playlist edits | `data/LibraryRepository.kt`, `ui/screens/LoginScreen.kt` | 3 |
+| Synced lyrics (all sources), word-by-word, romanization, translation | `data/lyrics/*`, `ui/player/PlayerLyrics.kt` | 4 |
+| Themes from album colour, Looks | `ui/theme/*`, `data/looks/*` | 4 |
+| EQ, normalize, AutoEq, speed/pitch | `playback/*Processor.kt`, `data/HeadphoneEq.kt` | 5 |
+| Crossfade, DJ mode | `playback/Mix.kt`, `DjMode.kt`, `DjSequencer.kt` | 5 |
+| Radio, autoplay, Daily Mixes, Release Radar | `data/foryou/*` | 6 |
+| History, Replay, Rewind, milestones | `data/{Replay*,Rewind*,Milestones}.kt` | 6 |
+| Import: Spotify, Apple files, Last.fm, Takeout | `data/imports/*`, `data/spotify/*` | 6 |
+| Backup/restore | `data/Backup.kt` | 6 |
+| Downloads/offline, local music files | `download/*`, `data/local/*` | 7 |
+| Media keys, tray, OS now-playing | (desktop only) | 2 (basic) / 8 |
+| Discord status, Last.fm scrobble | `playback/DiscordPresence.kt`, `data/lastfm/LastFm.kt` | 8 |
+| Cast / UPnP / browser remote / Listen Together | `connect/*`, `playback/together/*` | 9 (only if it stays light) |
+| Sing (vocal removal), song recognition | `playback/sing/*`, `data/recognize/*` | 10 (optional, off by default) |
+| Lock screen, Android Auto, widgets, TV | n/a | Not planned |
+
+## 6. Phases
+
+Each phase ends with a build that runs, plus a RULES checklist pass.
+
+| Phase | Delivers | Done when |
+|---|---|---|
+| **0. Setup** | Rust toolchain, new repo, workspace, CI building an empty window for Win/Mac/Linux, RULES/PLAN in `docs/` | Installers for all three OSes come out of CI |
+| **1. Audio core** | Play a local file and a direct URL: Symphonia → cpal, seek, pause, volume, gapless; idle measurements | Plays for 1 hour minimized within B1 targets |
+| **2. MVP** | Search (ytmapi-rs) → stream (Prism resolver port) → play; queue; mini player + now playing; media keys; tray | **First usable app:** search a song and play it, controlled from the keyboard's media keys |
+| **3. Browse & library** | Home, Explore, album/artist/playlist pages, YouTube Music sign-in, likes, playlists | Your library shows and edits |
+| **4. Lyrics & look** | Lyrics from all sources, synced and word-by-word; colours from the album art; themes | Lyrics follow the song within ±100 ms |
+| **5. Sound** | EQ, normalize, AutoEq, speed/pitch, crossfade, DJ mode | DSP chain costs < 0.5% CPU |
+| **6. Smart** | History DB, radio/autoplay, mixes, Replay/Rewind, imports (Spotify, Apple files, Last.fm), backup | Spotify playlist imported and playable |
+| **7. Offline** | Downloads, local music folders | Plays offline |
+| **8. Integrations** | Discord, Last.fm scrobbling, polish of OS integration | |
+| **9. Connect** | Cast/UPnP/remote/Together, only if each passes B1 | |
+| **10. Extras** | Sing, recognition (opt-in) | |
+
+## 7. Risks
+
+| Risk | Mitigation |
+|---|---|
+| YouTube changes its stream protection and playback breaks | Follow Prism's `data/stream` fixes and update the bundled EJS solver; the source is a swappable trait so a fallback (a user-installed `yt-dlp`) can plug in |
+| ytmapi-rs breaks or goes stale | Every call goes through our own `MusicSource` trait; Prism's InnerTube client is the blueprint for replacing any call ourselves |
+| A Slint UI can't match Prism's heavy visuals (blur, animated backdrops) | Aim for clean and fast over flashy (B1 wins). Keep a few effects, optional |
+| Sign-in to YouTube Music without a heavy embedded browser | Start with cookie import from the system browser; review later |
+| The rewrite takes long | MVP first (phase 2); features in order of value |
+| macOS builds need a Mac to test | CI builds them; testing on a Mac (yours or a friend's) before each release. Signing is optional ($99/yr) |
+
+## 8. Verification
+
+- `cargo test` for parsers (lyrics, search ranking, imports), using Prism's test fixtures in `app/src/test/resources` as reference data.
+- B1 measurements per release: CPU % and RAM during one hour of minimized playback on Windows (Task Manager / `perf` script) and macOS (Activity Monitor).
+- Manual run-through per phase on Windows, and on macOS and Linux via CI artefacts.
+- RULES.md checklist ticked in every release's notes.
+
+## 9. Keeping up with Yigder's Prism
+
+Prism's code can't flow in, but its ideas can:
+- `Prism-Fork-WebApp/` stays as a **read-only reference**, with an `upstream` remote set to `Yigder/Prism`.
+- Before each of our releases: `git fetch upstream`, read the new `CHANGELOG.md` entries, and log each new feature in
+  `docs/upstream-tracking.md` as *port / skip / later*, with the Prism files it touched.
+- Never open PRs to Prism (RULES A10).
+
+## 10. Needed on this laptop (Phase 0)
+
+Rust is **not installed** yet. Phase 0 needs:
+1. **Visual Studio Build Tools** with the "Desktop development with C++" workload (Rust needs Microsoft's linker on Windows).
+2. **rustup**, the official Rust installer from rustup.rs, which installs `cargo` and `rustc`.
+3. An app name, so the repository and crate can be created.

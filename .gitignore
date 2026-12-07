@@ -1,0 +1,8 @@
+# Build output
+/target/
+
+# Local Rust and C++ toolchain (installed per machine)
+/.toolchain/
+
+# Prism, kept as a read-only reference (its own git repo, not part of this project)
+/Prism-Fork-WebApp/

@@ -1,0 +1,40 @@
+// Phase 0: an empty, static window. Nothing animates, so it shouldn't redraw while idle (rule B1).
+
+export component MainWindow inherits Window {
+    in property <string> app-name;
+    in property <string> notice;
+
+    title: app-name;
+    preferred-width: 1000px;
+    preferred-height: 650px;
+    min-width: 480px;
+    min-height: 360px;
+    background: #121216;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        padding: 24px;
+
+        Text {
+            text: app-name;
+            font-size: 28px;
+            font-weight: 700;
+            color: #f2f2f5;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: "Phase 0 · empty window";
+            font-size: 14px;
+            color: #9a9aa6;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: notice;
+            font-size: 12px;
+            color: #6e6e7a;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+}
