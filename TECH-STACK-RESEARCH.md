@@ -42,7 +42,8 @@ Requires **Rust 1.95 or newer**, because that is Slint's minimum.
 | symphonia | 0.6.1 | 2026-08-13 | MPL-2.0 | Yes, used directly (not through rodio) |
 | opus | 0.4.0 | 2026-08-23 | MIT/Apache | Yes |
 | cpal | 0.18.2 | 2026-08-16 | Apache-2.0 | Yes. `windows` 0.62, same as Slint |
-| rubato | 5.1.0 | 2026-11-12 | MIT/Apache | Yes |
+| rubato | 5.1.0 | 2026-11-12 | MIT/Apache | Yes. Note: its 5.x API takes `audioadapter` buffers (re-exported as `rubato::audioadapter_buffers`) |
+| rtrb | 0.4.1 | | MIT/Apache | Yes. Added in Phase 1: the lock-free ring buffer between the engine thread and the audio callback |
 | souvlaki | 0.9.3 | 2026-10-27 | MIT | Yes. `windows` 0.62; on Linux use the `zbus` feature (zbus 5, same as Slint) |
 | tray-icon | 0.28.0 | 2026-12-03 | MIT/Apache | Yes, with Slint's menubar feature off (avoids two `muda` versions) |
 | notify-rust | 4.19.0 | 2026-11-08 | MIT/Apache | Partly. On Linux it pulls zbus 6 beside Slint's zbus 5, so slightly bigger |

@@ -1,5 +1,7 @@
 //! The app's core: player, audio engine, music sources, lyrics and library.
-//! It has no UI, so it can be tested on its own. Filled in from Phase 1 (see PLAN.md).
+//! It has no UI, so it can be tested on its own. See PLAN.md for the phases.
+
+pub mod audio;
 
 /// Placeholder until the app is named (RULES.md A4: it must not be "Prism").
 pub const APP_NAME: &str = "Player (working name)";

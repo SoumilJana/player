@@ -8,7 +8,7 @@ way: you can leave it playing while you game, edit video or compile, and barely 
 > music app, but it is **not made or supported by him**. Please report bugs in **this repository's Issues**, never in Prism's.
 > It is not affiliated with Google, YouTube, Spotify or Apple.
 
-**Status:** early development, Phase 0 of 10. Nothing is ready to use yet.
+**Status:** early development, Phase 1 of 10. It plays music files and direct links, but has no search or library yet.
 
 ---
 
@@ -28,8 +28,8 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 
 | Phase | What it delivers | Status |
 |---|---|---|
-| 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 In progress |
-| 1. Audio core | Play files and URLs; meet the background targets | ⚪ Not started |
+| 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (installers wait for the name) |
+| 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ⚪ |
 | 3. Browse & library | Home, Explore, album/artist/playlist pages, sign-in | ⚪ |
 | 4. Lyrics & look | Synced word-by-word lyrics, colours from album art | ⚪ |
@@ -90,17 +90,55 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 
 The software renderer may cost more CPU once the app has heavy scrolling or animations. If so, we can switch back.
 
-**Still to do in Phase 0:** installers (need the final name and icon), and the first CI run (needs this repository on GitHub).
+**Still to do in Phase 0:** installers (need the final name and icon). CI now runs on every push and passes on all three OSes.
+
+### Phase 1: Audio core (started 2026-12-08) 🟡
+
+**What was done**
+- A new audio engine in `crates/core/src/audio/`: Symphonia decodes, rubato converts the sample rate, cpal plays.
+  A 2-second lock-free buffer sits between the engine thread and the sound card.
+- Plays **MP3, AAC/M4A, FLAC, Ogg Vorbis, WAV, AIFF, ALAC** from a file or a direct **http(s) link** (streamed with
+  range requests, so seeking never downloads the whole file).
+- **Gapless** playback into the next track, including across different sample rates; **sample-accurate seek**;
+  pause; volume with a smooth ramp (no clicks).
+- **Follows device changes**: plugging or unplugging headphones keeps the music playing on the new device. If the
+  sound card stops taking audio for 1.5 s, the engine reopens it at the same spot; with no device at all, it waits
+  and resumes when one appears.
+- A simple test screen in the app: path or link box, Play now / Play next, seek bar, play/pause, stop, volume.
+- 10 automated tests, including a gapless check: one tone cut into two MP3s joins back with no gap and no jump.
+
+**What we achieved** (Windows, real 256 kbps MP3s, window minimized)
+
+| Measure | Target | Result | |
+|---|---|---|---|
+| CPU, playing minimized | ≤ 1% | **0.04–0.15%** (8-minute run, sampled every minute) | ✅ about 10× under |
+| RAM, playing | ≤ 150 MB | **27.5 MB** working set, 7.6 MB private | ✅ 5× under |
+| CPU, playing with the window open | ~0% | **0.09%** | ✅ |
+| Startup to a window | ≤ 2 s | **0.05–0.16 s** | ✅ |
+| Underruns (gaps) | 0 | **0** across a 4-format gapless chain, seeks and device changes | ✅ |
+| Program size | small | **17.5 MB** (was 9.7 MB) | ⚠️ grew |
+
+**Better or worse?**
+
+| Change | Better | Worse |
+|---|---|---|
+| Playing music vs. the empty window | Still far under budget: +2.8 MB RAM, +0.1% CPU | — |
+| Program size 9.7 → 17.5 MB | — | Mostly the HTTPS stack (reqwest + rustls) for links, which Phase 2 needs anyway |
+| Engine wakes 4× a second while playing and sleeps fully when paused; the sound card stream is stopped on pause | Near-zero CPU in the background | A 2-second buffer means a new device or seek starts from a fresh buffer (not noticeable in tests) |
+
+**Still to do in Phase 1:** the full 1-hour minimized run (only 8 minutes so far), and checking macOS and Linux
+playback by hand. Known gaps, moved to Phase 2: Opus (needed for YouTube streams), removing AAC's encoder lead-in
+(~46 ms) for gapless M4A, and reading slow links on their own thread.
 
 ---
 
 ## Conclusion so far
 
-The groundwork is done. **Rust is paying off on the main goal:** the empty app uses **about 25 MB of RAM and no CPU** while
-idle, far below the 150 MB budget, which leaves plenty of room for the real player. The cost is speed of development:
-because Prism's Android code can't be reused, every feature has to be written from scratch, so reaching Prism's level
-will take many phases. Next up: the app's name and icon, then **Phase 1**, the audio engine, where we prove the
-background targets hold while music is actually playing.
+**Rust is paying off on the main goal.** With real music playing and the window minimized, the app uses **about
+27 MB of RAM and around 0.1% CPU**, roughly a fifth of the memory budget and a tenth of the CPU budget. Playback is
+gapless, seeks exactly, and survives headphones being plugged in and out. The cost is still speed of development:
+every feature is written from scratch, and the program has grown to 17.5 MB, mostly for HTTPS. Next up: finish the
+1-hour test, then **Phase 2**, search and stream from YouTube Music, with a queue, media keys and a tray icon.
 
 ---
 

@@ -5,8 +5,8 @@ Desktop music app in Rust, using Prism (`Prism-Fork-WebApp/`) as a read-only blu
 - Read first: `RULES.md` (rules every change must follow), `PLAN.md` (architecture and phases),
   `TECH-STACK-RESEARCH.md` (pinned crate versions), `PRISM-REFERENCE.md` (how Prism works and where to look).
 - **Never modify `Prism-Fork-WebApp/`.** It is a reference only. Never open PRs or issues on Yigder/Prism for this project (RULES A10).
-- **Where the code goes:** the app's work lives in this folder's own git repo (root `D:\Projects\PrismWebApp`). It will
-  be published to a **new, separate GitHub repository** (created once the app is named). Never push app work to the
+- **Where the code goes:** the app's work lives in this folder's own git repo (root `D:\Projects\PrismWebApp`). It is
+  published to its own GitHub repository, **https://github.com/SoumilJana/player** (remote `origin`, public). Never push app work to the
   fork `SoumilJana/Prism-Fork-WebApp`, which stays only as the reference copy.
 - Rust lives in `.toolchain/` (`RUSTUP_HOME` and `CARGO_HOME` point there).
 

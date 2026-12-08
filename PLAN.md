@@ -54,6 +54,7 @@ Requires **Rust 1.95 or newer** (Slint's minimum).
 | opus | 0.4.0 | Yes |
 | cpal | 0.18.2 | Yes. `windows` 0.62, same as Slint |
 | rubato | 5.1.0 | Yes |
+| rtrb | 0.4.1 | Yes (added in Phase 1, lock-free audio ring buffer) |
 | souvlaki | 0.9.3 | Yes. `windows` 0.62. On Linux, use its `zbus` feature (shares zbus 5 with Slint) |
 | tray-icon | 0.28.0 | Yes. Uses `muda` 0.22; keep Slint's own menubar feature off so `muda` 0.21 isn't also pulled in |
 | notify-rust | 4.19.0 | Partly: on Linux it uses zbus 6, which adds a second copy beside Slint's zbus 5. Fine to start with; replace with souvlaki/Slint notifications if size matters |

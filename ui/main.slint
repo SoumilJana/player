@@ -1,40 +1,144 @@
-// Phase 0: an empty, static window. Nothing animates, so it shouldn't redraw while idle (rule B1).
+// Phase 1: a plain test screen for the audio engine. Nothing animates; the only updates are the position text and
+// slider, a few times a second while something plays (rule B1).
+
+import { Button, LineEdit, Slider } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
     in property <string> app-name;
     in property <string> notice;
 
+    in property <string> now-playing: "Nothing playing";
+    in property <string> up-next;
+    in property <string> status-text;
+    in property <bool> playing;
+    in property <bool> has-track;
+    in-out property <float> position;      // seconds
+    in property <float> duration: 1;       // seconds
+    in property <string> time-text: "0:00 / 0:00";
+    in-out property <float> volume: 80;    // 0..100
+    // True while the user drags the position slider, so updates from the engine don't fight the drag.
+    out property <bool> dragging;
+
+    callback play-now(string);
+    callback play-next(string);
+    callback toggle-play();
+    callback stop();
+    callback seek(float);
+    callback volume-changed(float);
+
     title: app-name;
-    preferred-width: 1000px;
-    preferred-height: 650px;
+    preferred-width: 760px;
+    preferred-height: 420px;
     min-width: 480px;
     min-height: 360px;
     background: #121216;
 
     VerticalLayout {
-        alignment: center;
-        spacing: 12px;
         padding: 24px;
+        spacing: 14px;
 
         Text {
             text: app-name;
-            font-size: 28px;
+            font-size: 22px;
             font-weight: 700;
             color: #f2f2f5;
-            horizontal-alignment: center;
         }
+
+        HorizontalLayout {
+            spacing: 8px;
+            input := LineEdit {
+                placeholder-text: "Path to a music file, or a direct http(s) link";
+                accepted(text) => { root.play-now(text); }
+            }
+            Button {
+                text: "Play now";
+                clicked => { root.play-now(input.text); }
+            }
+            Button {
+                text: "Play next";
+                clicked => { root.play-next(input.text); }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: root.now-playing;
+                font-size: 18px;
+                color: #f2f2f5;
+                overflow: elide;
+            }
+            Text {
+                text: root.up-next == "" ? " " : "Next: " + root.up-next;
+                font-size: 13px;
+                color: #9a9aa6;
+                overflow: elide;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+            Slider {
+                minimum: 0;
+                maximum: max(root.duration, 1);
+                value <=> root.position;
+                enabled: root.has-track;
+                changed(v) => { root.dragging = true; }
+                released(v) => {
+                    root.dragging = false;
+                    root.seek(v);
+                }
+            }
+            Text {
+                text: root.time-text;
+                color: #c8c8d0;
+                vertical-alignment: center;
+                min-width: 110px;
+                horizontal-alignment: right;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: root.playing ? "Pause" : "Play";
+                enabled: root.has-track;
+                clicked => { root.toggle-play(); }
+            }
+            Button {
+                text: "Stop";
+                enabled: root.has-track;
+                clicked => { root.stop(); }
+            }
+            Rectangle { }
+            Text {
+                text: "Volume";
+                color: #9a9aa6;
+                vertical-alignment: center;
+            }
+            Slider {
+                width: 160px;
+                minimum: 0;
+                maximum: 100;
+                value <=> root.volume;
+                changed(v) => { root.volume-changed(v); }
+            }
+        }
+
         Text {
-            text: "Phase 0 · empty window";
-            font-size: 14px;
-            color: #9a9aa6;
-            horizontal-alignment: center;
+            text: root.status-text;
+            font-size: 12px;
+            color: #e0a060;
+            wrap: word-wrap;
         }
+
+        Rectangle { vertical-stretch: 1; }
+
         Text {
             text: notice;
-            font-size: 12px;
+            font-size: 11px;
             color: #6e6e7a;
             wrap: word-wrap;
-            horizontal-alignment: center;
         }
     }
 }
