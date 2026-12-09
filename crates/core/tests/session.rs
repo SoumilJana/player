@@ -56,6 +56,7 @@ fn plays_the_queue_through_and_skips_what_wont_play() {
     );
 
     let mut heard = Vec::new();
+    let mut stopped_early = false;
     let deadline = Instant::now() + Duration::from_secs(10);
     let end = loop {
         let s = session.status();
@@ -65,7 +66,11 @@ fn plays_the_queue_through_and_skips_what_wont_play() {
         {
             heard.push(song.id.clone());
         }
-        if s.player.state == PlayState::Ended || Instant::now() > deadline {
+        if s.player.state == PlayState::Ended && s.index != Some(2) {
+            stopped_early = true;
+        }
+        // Ended with nothing being looked up: the queue really is over.
+        if (s.player.state == PlayState::Ended && !s.loading) || Instant::now() > deadline {
             break s;
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -81,6 +86,10 @@ fn plays_the_queue_through_and_skips_what_wont_play() {
         "the missing song is skipped"
     );
     assert_eq!(end.index, Some(2));
+    assert!(
+        !stopped_early,
+        "the song after the missing one follows with no stop"
+    );
     assert!(
         end.message
             .unwrap_or_default()

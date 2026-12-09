@@ -7,7 +7,7 @@
 //! Like Prism's player, a stream that fails is looked up afresh and tried once more from the same place (its URL may
 //! have been turned away or expired), and a song that still won't play is skipped.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -121,6 +121,7 @@ impl Session {
             queued: None,
             urls: VecDeque::new(),
             retried: None,
+            unplayable: HashSet::new(),
         };
         let thread = std::thread::Builder::new()
             .name("session".into())
@@ -253,6 +254,8 @@ struct Controller {
     urls: VecDeque<(String, u64)>,
     /// The entry already tried a second time after a failure.
     retried: Option<u64>,
+    /// Entries the source said won't play, passed over when looking ahead.
+    unplayable: HashSet<u64>,
 }
 
 impl Controller {
@@ -419,7 +422,28 @@ impl Controller {
         self.queue_token += 1;
         let following = {
             let s = self.shared();
-            s.queue.following().map(|i| s.queue.entries()[i].clone())
+            let entries = s.queue.entries();
+            let mut at = s.queue.following();
+            // Pass over songs already known not to play, so the one after them still starts with no gap.
+            let mut steps = 0;
+            while let Some(i) = at {
+                if !self.unplayable.contains(&entries[i].uid) || steps >= entries.len() {
+                    break;
+                }
+                steps += 1;
+                at = if i + 1 < entries.len() {
+                    Some(i + 1)
+                } else if s.queue.repeat() == Repeat::All {
+                    Some(0)
+                } else {
+                    None
+                };
+                if at == s.queue.position() {
+                    at = None; // Back round to the song playing: nothing else will play.
+                }
+            }
+            at.map(|i| entries[i].clone())
+                .filter(|e| !self.unplayable.contains(&e.uid))
         };
         if let Some(entry) = following {
             self.resolve(entry, self.queue_token, Purpose::Queue);
@@ -488,6 +512,7 @@ impl Controller {
                         self.loaded = None;
                         // A song YouTube won't play is skipped, as Prism does; a network problem stops here.
                         if matches!(e, SourceError::Unplayable(_)) {
+                            self.unplayable.insert(uid);
                             self.skip_failed(uid);
                         }
                         // After skipping, which clears the last message.
@@ -500,12 +525,22 @@ impl Controller {
                 if token != self.queue_token {
                     return;
                 }
-                // If it fails, nothing is queued; when the current song ends, the next is looked up again.
-                if let Ok(stream) = found {
-                    self.player
-                        .queue_next_with_duration(Some(&stream.url), stream.duration_secs);
-                    self.remember(&stream.url, uid);
-                    self.queued = Some((uid, stream.url));
+                match found {
+                    Ok(stream) => {
+                        self.player
+                            .queue_next_with_duration(Some(&stream.url), stream.duration_secs);
+                        self.remember(&stream.url, uid);
+                        self.queued = Some((uid, stream.url));
+                    }
+                    // A song that won't play is passed over now, so the one after it follows with no gap.
+                    Err(e @ SourceError::Unplayable(_)) => {
+                        self.unplayable.insert(uid);
+                        self.shared().message = Some(e.to_string());
+                        self.queue_following();
+                        self.changed(false);
+                    }
+                    // A network problem: nothing is queued, and the song is looked up again when this one ends.
+                    Err(_) => {}
                 }
             }
         }
@@ -535,10 +570,16 @@ impl Controller {
                 if url != input {
                     return;
                 }
+                let before = self.loaded.as_ref().map(|l| l.0);
                 {
                     let mut s = self.shared();
                     if let Some(i) = s.queue.find(uid) {
                         s.queue.jump(i);
+                    }
+                    // The song before is still in the sound card's buffer: keep showing it until the next is heard,
+                    // even when its own `Started` comes late.
+                    if s.audible.is_none() {
+                        s.audible = before;
                     }
                 }
                 self.loaded = Some((uid, url));

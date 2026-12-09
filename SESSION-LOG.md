@@ -23,6 +23,9 @@ Format: date · what was done · decisions made · what's left open.
 - Measured (release, headless engine streaming Opus): 0.11–0.14% CPU, 30.4 MB; first sound 0.4 s after the lookup;
   binary 19.5 MB.
 - README: Phase 2 entry, and a "Compared with the previous phase" report added to every phase (the user's request).
+- CI fix (macOS failed the session test): a song that won't play is now passed over when the next song is looked
+  up ahead, so the one after it still starts with no gap; and the shown song no longer flickers back when the
+  engine's "now audible" signal comes after it has moved on.
 
 ### Decisions
 - **Tray:** Slint 1.19's own `SystemTrayIcon` instead of the `tray-icon` crate (one dependency less, works on Linux).
