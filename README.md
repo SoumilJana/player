@@ -31,7 +31,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 |---|---|---|
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (installers wait for the name) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
-| 2. MVP | Search → play, queue, media keys, tray | 🟡 Working; release checks to finish |
+| 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
 | 3. Browse & library | Home, Explore, album/artist/playlist pages, sign-in | ⚪ |
 | 4. Lyrics & look | Synced word-by-word lyrics, colours from album art | ⚪ |
 | 5. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
@@ -148,7 +148,7 @@ stack that Phase 2 needs for streaming anyway.
 playback by hand. Opus, AAC's encoder lead-in and reading links on their own thread were moved to Phase 2, and are
 done there.
 
-### Phase 2: MVP (started 2026-12-09) 🟡
+### Phase 2: MVP (2026-12-09) ✅
 
 **What was done**
 - **Search:** YouTube Music song search through ytmapi-rs, signed out. Every service sits behind our own
@@ -183,15 +183,31 @@ done there.
 | Underruns (gaps) | 0 | **0** | ✅ |
 | Program size | small | **19.5 MB** | ⚠️ grew |
 
-The CPU and RAM figures are the engine alone (headless test program, same streaming code). The full app with its
-window hidden was measured only in a debug build: 0.29% CPU, 66 MB. The release figure for that is still to take.
+Those figures are the engine alone (a test program with no window, same streaming code). The **full app**, release
+build, playing a 20-song search on repeat with its window closed to the tray, sampled every 5 minutes for 45 minutes:
+
+| Time | CPU | RAM (working set) | Private memory | vs. the mark before |
+|---|---|---|---|---|
+| Start (20 s) | | 56.1 MB | | |
+| 15 min | 0.061% | 59.6 MB | 21.3 MB | |
+| 30 min | 0.041% | 59.8 MB | 22.0 MB | ➖ CPU down, RAM +0.2 MB |
+| 45 min | 0.044% | 59.2 MB | 23.3 MB | ➖ CPU flat, RAM −0.6 MB |
+
+All nine 5-minute samples stayed within **0.034–0.071% CPU** and **58.7–60.6 MB**; private memory moved between
+21.3 and 23.6 MB with no steady climb, so no sign of a leak. Stopped at 45 minutes as the numbers were flat. That is
+✅ about 15× under the CPU limit and 2.5× under the RAM limit.
+
+**Checked by hand on Windows:** keyboard media keys (play/pause, next, previous), the Windows media flyout (title,
+cover, buttons) and the tray menu all work.
 
 **Compared with Phase 1**
 
 | Measure | Phase 1 (local MP3) | Phase 2 (YouTube stream) | Change |
 |---|---|---|---|
-| CPU, playing | 0.04–0.15% | 0.11–0.14% | ➖ same, now including network and Opus |
-| RAM, playing | 27.5 MB | 30.4 MB | ➖ +2.9 MB for the read-ahead buffer and Opus |
+| CPU, app playing minimized | 0.04–0.15% (8 min) | **0.034–0.071%** (45 min) | ✅ lower, even with network and Opus |
+| RAM, app playing minimized | 27.5 MB (7.6 MB private) | **~60 MB** (~22 MB private) | ⚠️ about 2× (the new screen, covers, search and HTTPS clients) |
+| RAM, engine alone | 27.5 MB | 30.4 MB | ➖ +2.9 MB for the read-ahead buffer and Opus |
+| Longest minimized run | 8 min | 45 min, flat | ✅ |
 | Program size | 17.5 MB | 19.5 MB | ⚠️ +2 MB (libopus, ytmapi-rs) |
 | Formats | MP3, AAC, FLAC, Vorbis, WAV, AIFF, ALAC | + **Opus** | ✅ |
 | AAC start and length | ~36–46 ms of silent lead-in | **exact** | ✅ |
@@ -199,13 +215,13 @@ window hidden was measured only in a debug build: 0.29% CPU, 66 MB. The release 
 | What it can do | play a file or link you paste | **search → play**, queue, media keys, tray | ✅ |
 | Automated tests | 10 | 27 | ✅ |
 
-Improved: it's a usable player now, and streaming from the internet costs about the same as playing a local file.
-Fell back: the program is 2 MB bigger, and the debug app with its window hidden used more memory than Phase 1's
-engine alone. Its release number is still to take.
+Improved: it's a usable player now, and in the background it uses less CPU than Phase 1 did playing a local file.
+Fell back: memory roughly doubled to ~60 MB (still well under 150 MB), mostly the real screen with its models and
+cover art, which stays loaded while hidden, plus the search and streaming clients. The program is 2 MB bigger.
+Freeing the screen while hidden is an option if memory gets tight in later phases.
 
-**Still to do in Phase 2:** measure the full release app minimized; check media keys and the media overlay on
-Windows, and the tray on macOS and Linux. Not in this phase: songs YouTube only plays signed in (they show
-YouTube's reason) come with sign-in in Phase 3.
+**Left open:** the tray on macOS and Linux (CI builds it, untested by hand). Not in this phase: songs YouTube only
+plays signed in (they show YouTube's reason) come with sign-in in Phase 3.
 
 ---
 
@@ -216,8 +232,8 @@ YouTube's reason) come with sign-in in Phase 3.
 gapless, seeks exactly, and survives headphones being plugged in and out. The cost is still speed of development:
 every feature is written from scratch, and the program has grown to 19.5 MB. Phase 2 made it a usable player:
 search YouTube Music, queue songs and control them from the keyboard or the tray. Streaming from the internet
-costs about the same as playing a local file, about 30 MB and 0.1% CPU. Next up: finish Phase 2's checks, then
-**Phase 3**: Home, album, artist and playlist pages, and signing in to your own library.
+costs little: a 45-minute run with the window closed stayed at **about 60 MB and 0.03–0.07% CPU**, flat the whole
+time. Next up: **Phase 3**: Home, album, artist and playlist pages, and signing in to your own library.
 
 ---
 

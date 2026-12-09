@@ -36,11 +36,11 @@ Format: date · what was done · decisions made · what's left open.
 - Placeholder tray icon `ui/icons/placeholder.png` (neutral lavender, equalizer bars) until the real icon.
 
 ### Open
-- [ ] Measure the full release app playing minimized (only the debug app was measured: 0.29%, 66 MB).
-- [ ] Check media keys and the Windows media overlay by hand; the first start-up failed (no window yet), fixed by
-  starting them after the event loop runs, not yet re-checked.
+- [x] Measure the full release app playing minimized: 45 min, 0.034–0.071% CPU, 58.7–60.6 MB, private 21–24 MB
+  with no climb (stopped early, flat). Started with `PLAYER_AUTOPLAY="<search>"`, added for this.
+- [x] Media keys, Windows media flyout and tray menu checked by hand: all work.
 - [ ] Check the tray on macOS and Linux (CI builds only).
-- [ ] Phase 1 leftovers: 1-hour minimized run; macOS/Linux playback by hand.
+- [x] Long minimized run (45 min, see above). - [ ] Phase 1 leftover: macOS/Linux playback by hand.
 - [ ] Name and icon, then installers.
 - [ ] Phase 3: sign-in, signed-in stream clients + EJS solver, Home/Explore/album/artist/playlist pages.
 

@@ -7,7 +7,7 @@ mod media;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use player_core::audio::{PlayState, Player};
@@ -57,6 +57,8 @@ fn with_app(f: impl FnOnce(&Rc<App>)) {
 
 /// Bumped for each search, so the answer to an older one is dropped.
 static SEARCH: AtomicU64 = AtomicU64::new(0);
+/// Set by `PLAYER_AUTOPLAY`: the first search results play, hidden.
+static AUTOPLAY: AtomicBool = AtomicBool::new(false);
 
 fn main() -> Result<(), slint::PlatformError> {
     select_renderer()?;
@@ -113,6 +115,12 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::Timer::single_shot(Duration::from_millis(50), || with_app(start_media));
     start_timer(&app);
     refresh(&app);
+
+    // For measuring (RULES B1): `PLAYER_AUTOPLAY="a search"` plays the results on repeat with the window hidden.
+    if let Ok(query) = std::env::var("PLAYER_AUTOPLAY") {
+        AUTOPLAY.store(true, Ordering::Relaxed);
+        search(query);
+    }
 
     // Closing the window hides it to the tray; only Quit (tray menu) ends the app.
     slint::run_event_loop_until_quit()?;
@@ -175,17 +183,20 @@ fn wire_window(app: &Rc<App>) {
     w.on_cycle_repeat(|| with_app(|app| app.session.cycle_repeat()));
 
     w.window().on_close_requested(|| {
-        with_app(|app| {
-            app.visible.set(false);
-            // Rule B1: with the window hidden, nothing on screen is updated.
-            app.timer.stop();
-            covers::cancel();
-            if app.tray.is_none() {
-                slint::quit_event_loop().ok();
-            }
-        });
+        with_app(went_hidden);
         slint::CloseRequestResponse::HideWindow
     });
+}
+
+/// The window was hidden to the tray.
+fn went_hidden(app: &Rc<App>) {
+    app.visible.set(false);
+    // Rule B1: with the window hidden, nothing on screen is updated.
+    app.timer.stop();
+    covers::cancel();
+    if app.tray.is_none() {
+        slint::quit_event_loop().ok();
+    }
 }
 
 fn wire_tray(app: &Rc<App>) {
@@ -263,6 +274,12 @@ fn show_results(
             app.window.set_results_text(text.into());
             app.results_model
                 .set_vec(songs.iter().map(|s| row(s, false)).collect::<Vec<_>>());
+            if AUTOPLAY.swap(false, Ordering::Relaxed) && !songs.is_empty() {
+                app.session.play(songs.clone(), 0);
+                app.session.cycle_repeat(); // Off → All
+                let _ = app.window.hide();
+                went_hidden(app);
+            }
             *app.results.borrow_mut() = songs;
         }
         Err(e) => app
