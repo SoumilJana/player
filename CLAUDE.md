@@ -15,6 +15,11 @@ Desktop music app in Rust, using Prism (`Prism-Fork-WebApp/`) as a read-only blu
 status, that phase's "What was done / What we achieved / Better or worse?" (with measured numbers against the RULES
 targets), and the "Conclusion so far". Keep its unofficial notice and credits to Yigder (RULES A2, A5, A6).
 
+Every phase entry also ends with a **"Compared with Phase N−1"** report (the user asked for this, 2026-12-09): a table
+of the same measures as the phase before (CPU and RAM playing minimized, window idle, startup, program size, plus any
+new measure), with the earlier value, the new value and ✅ improved / ➖ same / ⚠️ fell back, then two or three lines on
+what improved, what fell back and why. Measure the release build; say so when a number is from another setup.
+
 ## Session log (required)
 At the end of every session, add an entry at the top of `SESSION-LOG.md` (newest first): the date, what was done,
 the decisions made, and what's left open. Update the "Open" checklist of the previous entry when items get done.

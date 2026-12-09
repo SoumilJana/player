@@ -2,6 +2,10 @@
 //! It has no UI, so it can be tested on its own. See PLAN.md for the phases.
 
 pub mod audio;
+pub mod music;
+pub mod queue;
+pub mod session;
+pub mod youtube;
 
 /// Placeholder until the app is named (RULES.md A4: it must not be "Prism").
 pub const APP_NAME: &str = "Player (working name)";

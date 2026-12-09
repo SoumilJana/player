@@ -6,6 +6,43 @@ Format: date · what was done · decisions made · what's left open.
 
 ---
 
+## Session 3 · 2026-12-09: Phase 2, MVP (search → play)
+
+### Done
+- **Engine:** Opus through libopus (`symphonia-adapter-libopus`, built by CMake from the VS Build Tools); a network
+  read-ahead thread (`audio/source.rs`, 512 KB range requests, 2 MB ahead, googlevideo's POST + `range=` way);
+  AAC priming and padding trimmed from the MP4 edit list (`audio/mp4edit.rs`); a duration hint for WebM; `load_at`;
+  engine events (`Advanced`, `Started`, `Failed`, `Ended`).
+- **Sources:** `music.rs` (`Song`, `Stream`, `MusicSource` trait); `youtube/` with ytmapi-rs search (signed out) and a
+  port of Prism's visionOS stream lookup and `AudioPick`.
+- **Queue and session:** `queue.rs` (shuffle keeping heard songs, repeat off/all/one) and `session.rs` (controller
+  thread, lookups on short-lived threads, next song queued ahead for gapless, retry once then skip).
+- **App:** new Slint screen (search, queue, mini player, now playing, About with notice and Issues link), covers,
+  souvlaki media controls, Slint's built-in tray, close-to-tray with no UI updates while hidden.
+- Tests: 27 (24 unit, gapless, session through the real engine, cover URL).
+- Measured (release, headless engine streaming Opus): 0.11–0.14% CPU, 30.4 MB; first sound 0.4 s after the lookup;
+  binary 19.5 MB.
+- README: Phase 2 entry, and a "Compared with the previous phase" report added to every phase (the user's request).
+
+### Decisions
+- **Tray:** Slint 1.19's own `SystemTrayIcon` instead of the `tray-icon` crate (one dependency less, works on Linux).
+- **Streams signed out:** only the visionOS step is ported. NewPipe's fallback can't be ported (Java); signed-in clients
+  and the EJS solver come with sign-in (Phase 3).
+- Playing a search result makes the results the queue, starting at that song (as Prism plays from a list).
+- New rule (CLAUDE.md, memory): every phase entry ends with a comparison table against the phase before.
+- Placeholder tray icon `ui/icons/placeholder.png` (neutral lavender, equalizer bars) until the real icon.
+
+### Open
+- [ ] Measure the full release app playing minimized (only the debug app was measured: 0.29%, 66 MB).
+- [ ] Check media keys and the Windows media overlay by hand; the first start-up failed (no window yet), fixed by
+  starting them after the event loop runs, not yet re-checked.
+- [ ] Check the tray on macOS and Linux (CI builds only).
+- [ ] Phase 1 leftovers: 1-hour minimized run; macOS/Linux playback by hand.
+- [ ] Name and icon, then installers.
+- [ ] Phase 3: sign-in, signed-in stream clients + EJS solver, Home/Explore/album/artist/playlist pages.
+
+---
+
 ## Session 2 · 2026-12-08: Phase 1, audio core
 
 ### Done
@@ -41,7 +78,7 @@ Format: date · what was done · decisions made · what's left open.
 - [ ] Full 1-hour minimized playback measurement (Phase 1's "done when").
 - [ ] Check playback by hand on macOS and Linux (CI only builds and tests there).
 - [ ] Choose the app's name and icon (still open from Session 1), then installers.
-- [ ] Phase 2: Opus, AAC delay trim, network read thread, then search → stream → play.
+- [x] Phase 2: Opus, AAC delay trim, network read thread, then search → stream → play (Session 3).
 
 ---
 

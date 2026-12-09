@@ -3,10 +3,11 @@
 pub mod decode;
 mod engine;
 pub mod mix;
+mod mp4edit;
 mod output;
 pub mod source;
 
-pub use engine::{PlayState, Player, Status};
+pub use engine::{Listener, PlayState, Player, PlayerEvent, Status};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioError {

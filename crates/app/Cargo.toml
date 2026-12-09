@@ -8,8 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 player-core = { path = "../core" }
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls"] }
 slint.workspace = true
+raw-window-handle = "0.6"
+# OS media controls and media keys. On Linux, MPRIS through zbus (the same zbus 5 as Slint).
+souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 
 [build-dependencies]
 slint-build.workspace = true

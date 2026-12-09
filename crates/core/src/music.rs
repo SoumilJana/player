@@ -1,0 +1,93 @@
+//! What the player plays, and where it comes from.
+//!
+//! Every music service is reached through [`MusicSource`], so a broken or replaced library (ytmapi-rs today) only
+//! touches its own module (PLAN.md, section 7).
+
+use std::fmt;
+
+/// One song, as a source describes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Song {
+    /// The source's id for it (a YouTube video id).
+    pub id: String,
+    pub title: String,
+    /// The artists, joined for display.
+    pub artists: String,
+    pub album: Option<String>,
+    pub duration_secs: Option<u32>,
+    /// The largest thumbnail offered, if any.
+    pub thumbnail: Option<String>,
+}
+
+/// A playable stream for a song.
+#[derive(Clone, Debug)]
+pub struct Stream {
+    pub url: String,
+    /// For example `audio/webm` (Opus) or `audio/mp4` (AAC).
+    pub mime: String,
+    pub kbps: u32,
+    /// The length, as the service gives it (WebM streams don't carry one).
+    pub duration_secs: Option<f64>,
+    /// When the URL stops working.
+    pub expires: std::time::Instant,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SourceError {
+    /// The service couldn't be reached.
+    Network(String),
+    /// The service answered, but not with something usable.
+    Service(String),
+    /// The song can't be played (removed, region-locked, needs an account…). The text says why.
+    Unplayable(String),
+}
+
+impl fmt::Display for SourceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SourceError::Network(m) => write!(f, "network error: {m}"),
+            SourceError::Service(m) => write!(f, "service error: {m}"),
+            SourceError::Unplayable(m) => write!(f, "can't play this song: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for SourceError {}
+
+/// A music service. Calls block, so callers run them off the UI and audio threads.
+pub trait MusicSource: Send + Sync {
+    fn search_songs(&self, query: &str) -> Result<Vec<Song>, SourceError>;
+
+    /// A playable stream for `song_id`. Answers may be cached until they expire.
+    fn stream(&self, song_id: &str) -> Result<Stream, SourceError>;
+
+    /// Forgets a cached stream, after its server turned it away.
+    fn forget_stream(&self, song_id: &str);
+}
+
+/// "3:45" or "1:02:03" → seconds.
+pub fn parse_clock(text: &str) -> Option<u32> {
+    let mut secs = 0u32;
+    let mut parts = 0;
+    for part in text.trim().split(':') {
+        secs = secs
+            .checked_mul(60)?
+            .checked_add(part.trim().parse().ok()?)?;
+        parts += 1;
+    }
+    (1..=3).contains(&parts).then_some(secs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_clock;
+
+    #[test]
+    fn parses_clock_times() {
+        assert_eq!(parse_clock("3:45"), Some(225));
+        assert_eq!(parse_clock("1:02:03"), Some(3723));
+        assert_eq!(parse_clock("42"), Some(42));
+        assert_eq!(parse_clock(""), None);
+        assert_eq!(parse_clock("a:b"), None);
+    }
+}

@@ -11,7 +11,7 @@ publish = false
 
 # Versions pinned in TECH-STACK-RESEARCH.md.
 [workspace.dependencies]
-slint = "1.19.1"
+slint = { version = "1.19.1", features = ["raw-window-handle-06"] }
 slint-build = "1.19.1"
 
 # Small, fast release builds (rule B1).

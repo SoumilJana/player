@@ -1,144 +1,504 @@
-// Phase 1: a plain test screen for the audio engine. Nothing animates; the only updates are the position text and
-// slider, a few times a second while something plays (rule B1).
+// Phase 2: search, queue, mini player and now playing.
+//
+// Rule B1: nothing animates. The only regular updates are the position text and slider, a few times a second while
+// something plays and the window is shown. Colours are our own neutral ones (RULES.md A9).
 
-import { Button, LineEdit, Slider } from "std-widgets.slint";
+import { Button, LineEdit, ListView, Slider } from "std-widgets.slint";
+
+export struct SongRow {
+    title: string,
+    subtitle: string,
+    duration: string,
+    current: bool,
+}
+
+global Theme {
+    out property <color> background: #121216;
+    out property <color> panel: #1a1a21;
+    out property <color> row-hover: #24242d;
+    out property <color> row-current: #2a2740;
+    out property <color> text: #f2f2f5;
+    out property <color> dim: #9a9aa6;
+    out property <color> faint: #6e6e7a;
+    out property <color> accent: #8c7cf0;
+    out property <color> warning: #e0a060;
+}
+
+// Small drawn icons, so no icon font is needed.
+component Icon inherits Path {
+    in property <string> kind; // play, pause, next, previous
+    fill: Theme.text;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: kind == "pause" ? "M 6 4 L 10 4 L 10 20 L 6 20 Z M 14 4 L 18 4 L 18 20 L 14 20 Z"
+        : kind == "next" ? "M 5 4 L 15 12 L 5 20 Z M 16 4 L 19 4 L 19 20 L 16 20 Z"
+        : kind == "previous" ? "M 19 4 L 9 12 L 19 20 Z M 5 4 L 8 4 L 8 20 L 5 20 Z"
+        : "M 6 4 L 20 12 L 6 20 Z";
+}
+
+component IconButton inherits Rectangle {
+    in property <string> kind;
+    in property <bool> enabled: true;
+    in property <length> size: 36px;
+    callback clicked();
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: touch.has-hover && enabled ? Theme.row-hover : transparent;
+    Icon {
+        kind: root.kind;
+        width: root.size * 0.55;
+        height: root.size * 0.55;
+        opacity: root.enabled ? 1 : 0.35;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A small text button for row actions and toggles.
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    height: 26px;
+    min-width: label.preferred-width + 16px;
+    border-radius: 13px;
+    background: on ? Theme.accent : touch.has-hover ? Theme.row-hover : transparent;
+    border-width: on ? 0 : 1px;
+    border-color: #3a3a46;
+    label := Text {
+        text: root.text;
+        color: root.on ? #ffffff : Theme.dim;
+        font-size: 12px;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Cover inherits Rectangle {
+    in property <image> source;
+    in property <bool> has-image;
+    border-radius: 6px;
+    clip: true;
+    background: #24242d;
+    if root.has-image: Image {
+        width: 100%;
+        height: 100%;
+        source: root.source;
+        image-fit: cover;
+    }
+}
+
+component ResultRow inherits Rectangle {
+    in property <SongRow> song;
+    callback play();
+    callback play-next();
+    callback add();
+    height: 52px;
+    background: touch.has-hover ? Theme.row-hover : transparent;
+    border-radius: 6px;
+    touch := TouchArea { double-clicked => { root.play(); } }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: root.song.title; color: Theme.text; font-size: 14px; overflow: elide; }
+            Text { text: root.song.subtitle; color: Theme.dim; font-size: 12px; overflow: elide; }
+        }
+        Text {
+            text: root.song.duration;
+            color: Theme.faint;
+            font-size: 12px;
+            vertical-alignment: center;
+            min-width: 40px;
+            horizontal-alignment: right;
+        }
+        VerticalLayout { horizontal-stretch: 0; alignment: center; Chip { text: "Play"; clicked => { root.play(); } } }
+        VerticalLayout { horizontal-stretch: 0; alignment: center; Chip { text: "Play next"; clicked => { root.play-next(); } } }
+        VerticalLayout { horizontal-stretch: 0; alignment: center; Chip { text: "Add to queue"; clicked => { root.add(); } } }
+    }
+}
+
+component QueueRow inherits Rectangle {
+    in property <SongRow> song;
+    callback play();
+    callback remove();
+    height: 46px;
+    border-radius: 6px;
+    background: song.current ? Theme.row-current : touch.has-hover ? Theme.row-hover : transparent;
+    touch := TouchArea { clicked => { root.play(); } }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.song.title;
+                color: root.song.current ? Theme.accent : Theme.text;
+                font-size: 13px;
+                overflow: elide;
+            }
+            Text { text: root.song.subtitle; color: Theme.dim; font-size: 11px; overflow: elide; }
+        }
+        Text {
+            text: "×";
+            color: remove-touch.has-hover ? Theme.text : Theme.faint;
+            font-size: 18px;
+            width: 28px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            remove-touch := TouchArea { clicked => { root.remove(); } }
+        }
+    }
+}
 
 export component MainWindow inherits Window {
     in property <string> app-name;
     in property <string> notice;
+    in property <string> issues-url;
 
-    in property <string> now-playing: "Nothing playing";
-    in property <string> up-next;
-    in property <string> status-text;
+    // Search
+    in property <bool> searching;
+    in property <string> results-text;
+    in property <[SongRow]> results;
+
+    // Queue
+    in property <[SongRow]> queue;
+    in property <bool> shuffle;
+    in property <int> repeat; // 0 off, 1 all, 2 one
+
+    // Now playing
+    in property <string> now-title: "Nothing playing";
+    in property <string> now-subtitle;
+    in property <image> cover;
+    in property <bool> has-cover;
     in property <bool> playing;
     in property <bool> has-track;
+    in property <bool> loading;
     in-out property <float> position;      // seconds
     in property <float> duration: 1;       // seconds
-    in property <string> time-text: "0:00 / 0:00";
+    in property <string> elapsed-text: "0:00";
+    in property <string> total-text: "0:00";
     in-out property <float> volume: 80;    // 0..100
+    in property <string> status-text;
     // True while the user drags the position slider, so updates from the engine don't fight the drag.
     out property <bool> dragging;
 
-    callback play-now(string);
-    callback play-next(string);
+    // 0: search and queue, 1: now playing, 2: about
+    in-out property <int> page: 0;
+
+    callback search(string);
+    callback play-result(int);
+    callback result-next(int);
+    callback result-last(int);
+    callback play-queue(int);
+    callback remove-queue(int);
     callback toggle-play();
-    callback stop();
+    callback next();
+    callback previous();
     callback seek(float);
     callback volume-changed(float);
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback open-issues();
 
     title: app-name;
-    preferred-width: 760px;
-    preferred-height: 420px;
-    min-width: 480px;
-    min-height: 360px;
-    background: #121216;
+    preferred-width: 1040px;
+    preferred-height: 680px;
+    min-width: 720px;
+    min-height: 480px;
+    background: Theme.background;
+    default-font-size: 14px;
 
     VerticalLayout {
-        padding: 24px;
-        spacing: 14px;
-
-        Text {
-            text: app-name;
-            font-size: 22px;
-            font-weight: 700;
-            color: #f2f2f5;
-        }
-
+        // Header: name, search, about
         HorizontalLayout {
-            spacing: 8px;
-            input := LineEdit {
-                placeholder-text: "Path to a music file, or a direct http(s) link";
-                accepted(text) => { root.play-now(text); }
-            }
-            Button {
-                text: "Play now";
-                clicked => { root.play-now(input.text); }
-            }
-            Button {
-                text: "Play next";
-                clicked => { root.play-next(input.text); }
-            }
-        }
-
-        VerticalLayout {
-            spacing: 4px;
+            padding: 14px;
+            padding-bottom: 10px;
+            spacing: 10px;
             Text {
-                text: root.now-playing;
+                text: root.app-name;
                 font-size: 18px;
-                color: #f2f2f5;
-                overflow: elide;
+                font-weight: 700;
+                color: Theme.text;
+                vertical-alignment: center;
             }
-            Text {
-                text: root.up-next == "" ? " " : "Next: " + root.up-next;
-                font-size: 13px;
-                color: #9a9aa6;
-                overflow: elide;
+            search-box := LineEdit {
+                placeholder-text: "Search songs";
+                accepted(text) => {
+                    root.page = 0;
+                    root.search(text);
+                }
+            }
+            Button {
+                text: root.searching ? "Searching…" : "Search";
+                enabled: !root.searching;
+                clicked => {
+                    root.page = 0;
+                    root.search(search-box.text);
+                }
+            }
+            Button {
+                text: root.page == 2 ? "Back" : "About";
+                clicked => { root.page = root.page == 2 ? 0 : 2; }
             }
         }
 
-        HorizontalLayout {
+        // Body
+        if root.page == 0: HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
             spacing: 12px;
-            Slider {
-                minimum: 0;
-                maximum: max(root.duration, 1);
-                value <=> root.position;
-                enabled: root.has-track;
-                changed(v) => { root.dragging = true; }
-                released(v) => {
-                    root.dragging = false;
-                    root.seek(v);
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                horizontal-stretch: 3;
+                spacing: 6px;
+                Text {
+                    text: root.results-text;
+                    color: Theme.dim;
+                    font-size: 12px;
+                }
+                ListView {
+                    for song[i] in root.results: ResultRow {
+                        song: song;
+                        play => { root.play-result(i); }
+                        play-next => { root.result-next(i); }
+                        add => { root.result-last(i); }
+                    }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 0;
+                width: 320px;
+                background: Theme.panel;
+                border-radius: 8px;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        padding-left: 4px;
+                        Text {
+                            text: "Queue";
+                            color: Theme.text;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { }
+                        Chip { text: "Shuffle"; on: root.shuffle; clicked => { root.toggle-shuffle(); } }
+                        Chip {
+                            text: root.repeat == 2 ? "Repeat one" : "Repeat";
+                            on: root.repeat != 0;
+                            clicked => { root.cycle-repeat(); }
+                        }
+                    }
+                    if root.queue.length == 0: Text {
+                        text: "Search for a song, then Play or Add to queue.";
+                        color: Theme.faint;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    ListView {
+                        for song[i] in root.queue: QueueRow {
+                            song: song;
+                            play => { root.play-queue(i); }
+                            remove => { root.remove-queue(i); }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.page == 1: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 14px;
+            padding: 20px;
+            HorizontalLayout {
+                alignment: center;
+                Cover {
+                    width: 280px;
+                    height: 280px;
+                    source: root.cover;
+                    has-image: root.has-cover;
                 }
             }
             Text {
-                text: root.time-text;
-                color: #c8c8d0;
-                vertical-alignment: center;
-                min-width: 110px;
-                horizontal-alignment: right;
+                text: root.now-title;
+                color: Theme.text;
+                font-size: 24px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: root.now-subtitle;
+                color: Theme.dim;
+                font-size: 15px;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Chip { text: "Back to search"; clicked => { root.page = 0; } }
             }
         }
 
-        HorizontalLayout {
-            spacing: 8px;
-            Button {
-                text: root.playing ? "Pause" : "Play";
-                enabled: root.has-track;
-                clicked => { root.toggle-play(); }
+        if root.page == 2: VerticalLayout {
+            vertical-stretch: 1;
+            padding: 24px;
+            spacing: 12px;
+            Text { text: root.app-name; font-size: 22px; font-weight: 700; color: Theme.text; }
+            Text { text: root.notice; color: Theme.dim; wrap: word-wrap; }
+            Text {
+                text: "Licence: GPL-3.0-or-later. Based on Prism by Yigder (github.com/Yigder/Prism).";
+                color: Theme.dim;
+                wrap: word-wrap;
             }
-            Button {
-                text: "Stop";
-                enabled: root.has-track;
-                clicked => { root.stop(); }
+            Text { text: "Report bugs here, not to Prism:"; color: Theme.dim; }
+            HorizontalLayout {
+                alignment: start;
+                Chip { text: root.issues-url; clicked => { root.open-issues(); } }
             }
             Rectangle { }
-            Text {
-                text: "Volume";
-                color: #9a9aa6;
-                vertical-alignment: center;
-            }
-            Slider {
-                width: 160px;
-                minimum: 0;
-                maximum: 100;
-                value <=> root.volume;
-                changed(v) => { root.volume-changed(v); }
-            }
         }
 
         Text {
             text: root.status-text;
             font-size: 12px;
-            color: #e0a060;
+            color: Theme.warning;
             wrap: word-wrap;
+            horizontal-alignment: center;
+            visible: root.status-text != "";
+            height: root.status-text != "" ? self.preferred-height + 6px : 0;
         }
 
-        Rectangle { vertical-stretch: 1; }
+        // Mini player
+        Rectangle {
+            height: 92px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 14px;
 
-        Text {
-            text: notice;
-            font-size: 11px;
-            color: #6e6e7a;
-            wrap: word-wrap;
+                // Cover and names: opens now playing.
+                Rectangle {
+                    width: 260px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Cover {
+                            width: 64px;
+                            height: 64px;
+                            source: root.cover;
+                            has-image: root.has-cover;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: root.loading ? "Loading…" : root.now-title;
+                                color: Theme.text;
+                                font-size: 14px;
+                                overflow: elide;
+                            }
+                            Text { text: root.now-subtitle; color: Theme.dim; font-size: 12px; overflow: elide; }
+                        }
+                    }
+                    TouchArea {
+                        enabled: root.has-track;
+                        clicked => { root.page = root.page == 1 ? 0 : 1; }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        IconButton { kind: "previous"; enabled: root.has-track; clicked => { root.previous(); } }
+                        IconButton {
+                            kind: root.playing ? "pause" : "play";
+                            size: 42px;
+                            enabled: root.has-track || root.queue.length > 0;
+                            clicked => { root.toggle-play(); }
+                        }
+                        IconButton { kind: "next"; enabled: root.has-track; clicked => { root.next(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: root.elapsed-text;
+                            color: Theme.dim;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            min-width: 40px;
+                            horizontal-alignment: right;
+                        }
+                        Slider {
+                            minimum: 0;
+                            maximum: max(root.duration, 1);
+                            value <=> root.position;
+                            enabled: root.has-track;
+                            changed(v) => { root.dragging = true; }
+                            released(v) => {
+                                root.dragging = false;
+                                root.seek(v);
+                            }
+                        }
+                        Text {
+                            text: root.total-text;
+                            color: Theme.dim;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            min-width: 40px;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    width: 180px;
+                    spacing: 6px;
+                    Text { text: "Volume"; color: Theme.dim; font-size: 12px; vertical-alignment: center; }
+                    Slider {
+                        minimum: 0;
+                        maximum: 100;
+                        value <=> root.volume;
+                        changed(v) => { root.volume-changed(v); }
+                    }
+                }
+            }
         }
+    }
+}
+
+// The icon in the system tray (notification area). Closing the window keeps the app here, playing.
+export component Tray inherits SystemTrayIcon {
+    in property <string> app-name;
+    in property <bool> playing;
+    callback show-window();
+    callback toggle-play();
+    callback next();
+    callback previous();
+    callback quit();
+
+    icon: @image-url("icons/placeholder.png");
+    tooltip: app-name;
+    title: app-name;
+    clicked => { root.show-window(); }
+
+    Menu {
+        MenuItem { title: "Show"; activated => { root.show-window(); } }
+        MenuItem { title: root.playing ? "Pause" : "Play"; activated => { root.toggle-play(); } }
+        MenuItem { title: "Next"; activated => { root.next(); } }
+        MenuItem { title: "Previous"; activated => { root.previous(); } }
+        MenuItem { title: "Quit"; activated => { root.quit(); } }
     }
 }

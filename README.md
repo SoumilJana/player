@@ -8,7 +8,8 @@ way: you can leave it playing while you game, edit video or compile, and barely 
 > music app, but it is **not made or supported by him**. Please report bugs in **this repository's Issues**, never in Prism's.
 > It is not affiliated with Google, YouTube, Spotify or Apple.
 
-**Status:** early development, Phase 1 of 10. It plays music files and direct links, but has no search or library yet.
+**Status:** early development, Phase 2 of 10. It searches YouTube Music and plays songs with a queue, media keys
+and a tray icon. No sign-in, library or lyrics yet.
 
 ---
 
@@ -30,7 +31,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 |---|---|---|
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (installers wait for the name) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
-| 2. MVP | Search → play, queue, media keys, tray | ⚪ |
+| 2. MVP | Search → play, queue, media keys, tray | 🟡 Working; release checks to finish |
 | 3. Browse & library | Home, Explore, album/artist/playlist pages, sign-in | ⚪ |
 | 4. Lyrics & look | Synced word-by-word lyrics, colours from album art | ⚪ |
 | 5. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
@@ -92,6 +93,9 @@ The software renderer may cost more CPU once the app has heavy scrolling or anim
 
 **Still to do in Phase 0:** installers (need the final name and icon). CI now runs on every push and passes on all three OSes.
 
+**Compared with the previous phase:** none; this is the first build. Its numbers are the baseline the later phases
+are measured against.
+
 ### Phase 1: Audio core (started 2026-12-08) 🟡
 
 **What was done**
@@ -126,9 +130,82 @@ The software renderer may cost more CPU once the app has heavy scrolling or anim
 | Program size 9.7 → 17.5 MB | — | Mostly the HTTPS stack (reqwest + rustls) for links, which Phase 2 needs anyway |
 | Engine wakes 4× a second while playing and sleeps fully when paused; the sound card stream is stopped on pause | Near-zero CPU in the background | A 2-second buffer means a new device or seek starts from a fresh buffer (not noticeable in tests) |
 
+**Compared with Phase 0**
+
+| Measure | Phase 0 (empty window) | Phase 1 (playing) | Change |
+|---|---|---|---|
+| RAM | 24.7 MB | 27.5 MB | ➖ +2.8 MB for a whole audio engine |
+| CPU, minimized | 0.00% (idle) | 0.04–0.15% (playing) | ➖ now doing real work, still 10× under the limit |
+| CPU, window open | 0.00% | 0.09% (playing) | ➖ |
+| Startup to a window | not measured | 0.05–0.16 s | ✅ first measurement, well under 2 s |
+| Program size | 9.7 MB | 17.5 MB | ⚠️ +7.8 MB, mostly HTTPS for links |
+| What it can do | an empty window | plays files and links, gapless, seek, device changes | ✅ |
+
+Improved: the app plays music, and playing barely moves the numbers. Fell back: program size, because of the HTTPS
+stack that Phase 2 needs for streaming anyway.
+
 **Still to do in Phase 1:** the full 1-hour minimized run (only 8 minutes so far), and checking macOS and Linux
-playback by hand. Known gaps, moved to Phase 2: Opus (needed for YouTube streams), removing AAC's encoder lead-in
-(~46 ms) for gapless M4A, and reading slow links on their own thread.
+playback by hand. Opus, AAC's encoder lead-in and reading links on their own thread were moved to Phase 2, and are
+done there.
+
+### Phase 2: MVP (started 2026-12-09) 🟡
+
+**What was done**
+- **Search:** YouTube Music song search through ytmapi-rs, signed out. Every service sits behind our own
+  `MusicSource` trait, so a broken library only touches one module.
+- **Playable streams:** a port of the first step of Prism's stream resolver: one request as YouTube's visionOS app,
+  whose stream links need no signature solving. The best audio is picked the way Prism does (Opus before AAC at the
+  same quality).
+- **Opus** decoding through libopus, so YouTube's best streams play.
+- **Network read-ahead:** a thread of its own fetches the stream in 512 KB range requests, up to 2 MB ahead, the way
+  YouTube's servers serve them at full speed. The audio thread no longer waits on the network.
+- **AAC lead-in removed:** the MP4 edit list's priming (1600 samples on YouTube's AAC) and end padding are trimmed,
+  so lengths and seeks are exact.
+- **Queue:** play a list, play next, add to queue, remove, jump, shuffle (songs already heard stay behind the current
+  one), repeat off / all / one, like Prism. The next song's stream is looked up ahead and handed to the engine, so
+  it starts with no gap. A song that won't play is skipped and the reason shown; a failed stream is looked up afresh
+  and retried once from the same spot.
+- **New screen:** search results, queue panel, mini player with the cover, a now-playing page, and an About page
+  with the unofficial notice and our Issues link.
+- **Media keys and the OS's media controls** (Windows media overlay, macOS Now Playing, Linux MPRIS) through souvlaki.
+- **Tray:** closing the window keeps the music playing from the tray (Slint's built-in tray icon, which also works
+  on Linux). While hidden, the screen isn't updated at all (rule B1).
+- 27 automated tests (was 10), including a whole queue played through the real engine with a song that fails.
+
+**What we achieved** (Windows, release build, streaming a 132 kbps Opus song from YouTube Music)
+
+| Measure | Target | Result | |
+|---|---|---|---|
+| CPU, playing a stream | ≤ 1% | **0.11–0.14%** (3-minute run, sampled every 30 s) | ✅ about 8× under |
+| RAM, playing a stream | ≤ 150 MB | **30.4 MB** working set, 10.6 MB private | ✅ 5× under |
+| Search answer | | **1.4 s** for 20 songs | ✅ |
+| Song looked up to first sound | | **0.4 s + 0.4 s** (stream lookup, then playback) | ✅ |
+| Underruns (gaps) | 0 | **0** | ✅ |
+| Program size | small | **19.5 MB** | ⚠️ grew |
+
+The CPU and RAM figures are the engine alone (headless test program, same streaming code). The full app with its
+window hidden was measured only in a debug build: 0.29% CPU, 66 MB. The release figure for that is still to take.
+
+**Compared with Phase 1**
+
+| Measure | Phase 1 (local MP3) | Phase 2 (YouTube stream) | Change |
+|---|---|---|---|
+| CPU, playing | 0.04–0.15% | 0.11–0.14% | ➖ same, now including network and Opus |
+| RAM, playing | 27.5 MB | 30.4 MB | ➖ +2.9 MB for the read-ahead buffer and Opus |
+| Program size | 17.5 MB | 19.5 MB | ⚠️ +2 MB (libopus, ytmapi-rs) |
+| Formats | MP3, AAC, FLAC, Vorbis, WAV, AIFF, ALAC | + **Opus** | ✅ |
+| AAC start and length | ~36–46 ms of silent lead-in | **exact** | ✅ |
+| Slow network | stalls the audio thread's reads | read on its own thread, 2 MB ahead | ✅ |
+| What it can do | play a file or link you paste | **search → play**, queue, media keys, tray | ✅ |
+| Automated tests | 10 | 27 | ✅ |
+
+Improved: it's a usable player now, and streaming from the internet costs about the same as playing a local file.
+Fell back: the program is 2 MB bigger, and the debug app with its window hidden used more memory than Phase 1's
+engine alone. Its release number is still to take.
+
+**Still to do in Phase 2:** measure the full release app minimized; check media keys and the media overlay on
+Windows, and the tray on macOS and Linux. Not in this phase: songs YouTube only plays signed in (they show
+YouTube's reason) come with sign-in in Phase 3.
 
 ---
 
@@ -137,8 +214,10 @@ playback by hand. Known gaps, moved to Phase 2: Opus (needed for YouTube streams
 **Rust is paying off on the main goal.** With real music playing and the window minimized, the app uses **about
 27 MB of RAM and around 0.1% CPU**, roughly a fifth of the memory budget and a tenth of the CPU budget. Playback is
 gapless, seeks exactly, and survives headphones being plugged in and out. The cost is still speed of development:
-every feature is written from scratch, and the program has grown to 17.5 MB, mostly for HTTPS. Next up: finish the
-1-hour test, then **Phase 2**, search and stream from YouTube Music, with a queue, media keys and a tray icon.
+every feature is written from scratch, and the program has grown to 19.5 MB. Phase 2 made it a usable player:
+search YouTube Music, queue songs and control them from the keyboard or the tray. Streaming from the internet
+costs about the same as playing a local file, about 30 MB and 0.1% CPU. Next up: finish Phase 2's checks, then
+**Phase 3**: Home, album, artist and playlist pages, and signing in to your own library.
 
 ---
 
