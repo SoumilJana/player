@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,47 @@ const READ_AHEAD: u64 = 2 * 1024 * 1024;
 const KEEP_BEHIND: u64 = 256 * 1024;
 /// How long a read waits for the network before giving up.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// A read that waits this long for the network, mid-stream, counts as a stall.
+const STALL: Duration = Duration::from_millis(500);
+
+/// The download speed last measured, smoothed (kbps; 0 until a chunk was timed).
+static NET_KBPS: AtomicU32 = AtomicU32::new(0);
+/// Reads that had to wait for the network mid-stream ([`STALL`]).
+static STALLS: AtomicU64 = AtomicU64::new(0);
+
+/// How the network has been keeping up with streaming, for "Auto" quality.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NetStats {
+    /// The smoothed download speed, if one was measured yet.
+    pub kbps: Option<u32>,
+    /// Times playback had to wait for the network mid-song, since the app started.
+    pub stalls: u64,
+}
+
+pub fn net_stats() -> NetStats {
+    let kbps = NET_KBPS.load(Ordering::Relaxed);
+    NetStats {
+        kbps: (kbps > 0).then_some(kbps),
+        stalls: STALLS.load(Ordering::Relaxed),
+    }
+}
+
+/// Adds one timed download to the smoothed speed.
+fn note_speed(bytes: usize, took: Duration) {
+    // A short tail chunk says little about the network.
+    if bytes < 64 * 1024 || took.is_zero() {
+        return;
+    }
+    let sample =
+        (bytes as f64 * 8.0 / 1000.0 / took.as_secs_f64()).min(f64::from(u32::MAX / 4)) as u32;
+    let old = NET_KBPS.load(Ordering::Relaxed);
+    let new = if old == 0 {
+        sample
+    } else {
+        (old * 2 + sample) / 3
+    };
+    NET_KBPS.store(new.max(1), Ordering::Relaxed);
+}
 /// What YouTube's servers expect from a desktop browser (Prism's `DESKTOP_UA`).
 const DESKTOP_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
@@ -337,7 +378,11 @@ fn fetch_loop(shared: &Shared, mut fetch: Fetch, len: Option<u64>) {
         };
         let to = from + CHUNK - 1;
         let to = len.map_or(to, |l| to.min(l.saturating_sub(1)));
+        let started = Instant::now();
         let got = fetch.range(from, Some(to));
+        if let Ok(bytes) = &got {
+            note_speed(bytes.len(), started.elapsed());
+        }
         let mut st = shared.lock();
         if st.generation != generation {
             continue; // The reader jumped elsewhere while this was on its way.
@@ -365,7 +410,9 @@ impl Read for ReadAhead {
         if out.is_empty() {
             return Ok(0);
         }
-        let deadline = Instant::now() + READ_TIMEOUT;
+        let began = Instant::now();
+        let deadline = began + READ_TIMEOUT;
+        let mut jumped = false;
         let mut st = self.shared.lock();
         loop {
             let end = st.end();
@@ -379,6 +426,9 @@ impl Read for ReadAhead {
                     out[first..n].copy_from_slice(&b[..n - first]);
                 } else {
                     out[..n].copy_from_slice(&b[at - a.len()..at - a.len() + n]);
+                }
+                if !jumped && st.pos > 0 && began.elapsed() >= STALL {
+                    STALLS.fetch_add(1, Ordering::Relaxed);
                 }
                 st.pos += n as u64;
                 self.shared.changed.notify_all(); // There may be room to fetch more now.
@@ -395,6 +445,7 @@ impl Read for ReadAhead {
                         "this URL can't seek",
                     ));
                 }
+                jumped = true;
                 st.start = st.pos;
                 st.buf.clear();
                 st.eof = false;

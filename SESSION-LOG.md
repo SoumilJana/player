@@ -6,6 +6,45 @@ Format: date · what was done · decisions made · what's left open.
 
 ---
 
+## Session 4 · 2026-12-09 → 2026-12-10: Phase 3 plan, Phase 3a, and the name Mote
+
+### Done
+- **Prism reference updated to 1.8.9** (`f4d46377`): fast-forwarded from `upstream` (fetch only; push URL disabled).
+  PRISM-REFERENCE.md has a section on what's new: Spotify in-app sign-in (hidden WebView catches the web token,
+  then the library through Spotify's pathfinder queries) and the history import (Spotify export, Takeout, Last.fm).
+- **PLAN.md:** Phase 3 rewritten (signed out first, imports moved in from Phase 6, quality, storage cap, local
+  profiles) with a "Phase 3 decisions" section; the order 3a → 3b → 3c → 3d.
+- **Phase 3a:** `store/` in core (profiles.json, settings.json, a SQLite library per profile with likes, playlists,
+  plays and monthly folding); quality levels and Auto in the session, driven by the read-ahead's speed and stall
+  counts; play counting (30 s or half); Library and Settings screens, the profile screen, hearts and "+ Playlist".
+  Checked by hand in the app.
+- **Name: Mote.** Crates `mote` / `mote-core`, `mote.exe`, `MOTE_DATA_DIR`, `MOTE_AUTOPLAY`, data folder `Mote`
+  (the old folder is moved once), CI artifacts, README title, PLAN name line.
+- **Icon:** design B from the user's sunbeam playground (a trail of three motes). Tray PNGs (amber playing, grey
+  otherwise), window icon `app.png`, source `ui/icons/mote.svg`. Placeholder icon removed.
+- **Fix:** Normal quality picked the same stream as High signed out (Prism's "nearest 128" rule). Now the biggest
+  stream at most ¾ of High's: Opus ~70 kbps.
+- Measured (release): playing minimized 0.056–0.070% CPU in quiet samples, 58–60 MB; startup 0.06–0.83 s; 21.9 MB.
+  README Phase 3 entry with the "Compared with Phase 2" table.
+
+### Decisions
+- Signed out first; sign-in (YouTube Music, optional Spotify) is the last part of Phase 3.
+- Profiles have no password and say so on screen; everything stays on this computer.
+- Storage stays small by folding old plays into monthly counts, with size shown and a clean-up in Settings.
+- Tray icons are still images swapped on play/pause, never animated (background CPU, RULES B1).
+- The full 45-minute minimized run waits for the next big upgrade (the user's call).
+
+### Open
+- [ ] 3b: Home, Explore, search tabs, album/artist/playlist pages, radio, a capped cover cache.
+- [ ] 3c: playlist links (YouTube Music, Spotify, Apple), export files, matcher and review, "Bring your music".
+- [ ] 3d: optional YouTube Music and Spotify sign-in.
+- [ ] Check the Normal fix in the app (it shows ~70 kbps).
+- [ ] A 45-minute minimized run after the next big upgrade.
+- [ ] Installers with the Mote name and icon (Phase 0); macOS menu-bar icon as a template image.
+- [x] Commit and push this session's work.
+
+---
+
 ## Session 3 · 2026-12-09: Phase 2, MVP (search → play)
 
 ### Done
@@ -34,6 +73,7 @@ Format: date · what was done · decisions made · what's left open.
 - Playing a search result makes the results the queue, starting at that song (as Prism plays from a list).
 - New rule (CLAUDE.md, memory): every phase entry ends with a comparison table against the phase before.
 - Placeholder tray icon `ui/icons/placeholder.png` (neutral lavender, equalizer bars) until the real icon.
+  (Replaced by the Mote icon in Session 4.)
 
 ### Open
 - [x] Measure the full release app playing minimized: 45 min, 0.034–0.071% CPU, 58.7–60.6 MB, private 21–24 MB

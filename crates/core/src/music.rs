@@ -32,6 +32,55 @@ pub struct Stream {
     pub expires: std::time::Instant,
 }
 
+/// Which of a song's streams to play (Prism's `AudioQuality`).
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub enum Quality {
+    /// The smallest stream (about 50–70 kbps).
+    Low,
+    /// The stream nearest 128 kbps.
+    Normal,
+    /// The best stream offered (signed out, YouTube's ~130–160 kbps Opus).
+    #[default]
+    High,
+}
+
+impl Quality {
+    pub fn higher(self) -> Option<Quality> {
+        match self {
+            Quality::Low => Some(Quality::Normal),
+            Quality::Normal => Some(Quality::High),
+            Quality::High => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Quality::High => "High",
+            Quality::Normal => "Normal",
+            Quality::Low => "Low",
+        }
+    }
+
+    pub fn lower(self) -> Option<Quality> {
+        match self {
+            Quality::High => Some(Quality::Normal),
+            Quality::Normal => Some(Quality::Low),
+            Quality::Low => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SourceError {
     /// The service couldn't be reached.
@@ -58,8 +107,8 @@ impl std::error::Error for SourceError {}
 pub trait MusicSource: Send + Sync {
     fn search_songs(&self, query: &str) -> Result<Vec<Song>, SourceError>;
 
-    /// A playable stream for `song_id`. Answers may be cached until they expire.
-    fn stream(&self, song_id: &str) -> Result<Stream, SourceError>;
+    /// A playable stream for `song_id` at `quality`. Answers may be cached until they expire.
+    fn stream(&self, song_id: &str, quality: Quality) -> Result<Stream, SourceError>;
 
     /// Forgets a cached stream, after its server turned it away.
     fn forget_stream(&self, song_id: &str);

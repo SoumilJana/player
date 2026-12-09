@@ -5,10 +5,11 @@ pub mod audio;
 pub mod music;
 pub mod queue;
 pub mod session;
+pub mod store;
 pub mod youtube;
 
 /// Placeholder until the app is named (RULES.md A4: it must not be "Prism").
-pub const APP_NAME: &str = "Player (working name)";
+pub const APP_NAME: &str = "Mote";
 
 /// Shown on the About page and in the README (RULES.md A2, A5, A6).
 pub const NOTICE: &str = "Unofficial. Based on Prism by Yigder, but not made or supported by him. \

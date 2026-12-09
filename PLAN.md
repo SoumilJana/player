@@ -1,6 +1,6 @@
 # Build plan: desktop music app in Rust
 
-_Working name: **TBD** (it must not be "Prism", per [RULES.md](RULES.md) A4). In this file it is called "the app"._
+_Name: **Mote** (said the British way, rhymes with "boat"; chosen 2026-12-10). It is not "Prism", per [RULES.md](RULES.md) A4._
 
 ## 1. Goal
 
@@ -150,10 +150,10 @@ Each phase ends with a build that runs, plus a RULES checklist pass.
 | **0. Setup** | Rust toolchain, new repo, workspace, CI building an empty window for Win/Mac/Linux, RULES/PLAN in `docs/` | Installers for all three OSes come out of CI |
 | **1. Audio core** | Play a local file and a direct URL: Symphonia → cpal, seek, pause, volume, gapless; idle measurements | Plays for 1 hour minimized within B1 targets |
 | **2. MVP** | Search (ytmapi-rs) → stream (Prism resolver port) → play; queue; mini player + now playing; media keys; tray | **First usable app:** search a song and play it, controlled from the keyboard's media keys |
-| **3. Browse & library** | Home, Explore, album/artist/playlist pages, YouTube Music sign-in, likes, playlists | Your library shows and edits |
+| **3. Browse & library** | Local profile (on this computer only, no password); library DB (likes, playlists, history) with a size cap; Home, Explore, album/artist/playlist pages, radio, search tabs; audio quality Auto/High/Normal/Low; **easy switching**: paste a YouTube Music, Spotify or Apple Music playlist link, export files, matching with review; optional YouTube Music sign-in last | You switch from another app in a few minutes: your playlists and likes come over and play, and Home → album → play works signed out |
 | **4. Lyrics & look** | Lyrics from all sources, synced and word-by-word; colours from the album art; themes | Lyrics follow the song within ±100 ms |
 | **5. Sound** | EQ, normalize, AutoEq, speed/pitch, crossfade, DJ mode | DSP chain costs < 0.5% CPU |
-| **6. Smart** | History DB, radio/autoplay, mixes, Replay/Rewind, imports (Spotify, Apple files, Last.fm), backup | Spotify playlist imported and playable |
+| **6. Smart** | Mixes, autoplay, Replay/Rewind, Last.fm history import, backup (playlist imports moved to Phase 3) | Mixes come from your own history |
 | **7. Offline** | Downloads, local music folders | Plays offline |
 | **8. Integrations** | Discord, Last.fm scrobbling, polish of OS integration | |
 | **9. Connect** | Cast/UPnP/remote/Together, only if each passes B1 | |
@@ -191,3 +191,31 @@ Rust is **not installed** yet. Phase 0 needs:
 1. **Visual Studio Build Tools** with the "Desktop development with C++" workload (Rust needs Microsoft's linker on Windows).
 2. **rustup**, the official Rust installer from rustup.rs, which installs `cargo` and `rustc`.
 3. An app name, so the repository and crate can be created.
+
+## Phase 3 decisions (2026-12-09)
+
+- **Signed out first.** YouTube Music sign-in is optional and comes last; Prism also streams anonymously first and
+  uses the account only as a fallback.
+- **Switching must take minutes, not an afternoon.** One "Bring your music" screen, offered on first start and kept in
+  the sidebar. Links first (paste or drop a playlist link from YouTube Music, Spotify or Apple Music; it's recognised
+  wherever it's pasted), export files second (Google Takeout, Spotify data, Apple Music export, dropped onto the
+  window). Songs from Spotify or Apple are matched on YouTube Music (title, artist, length) and only doubtful ones are
+  shown for review. Liked songs that can't be shared as a link: the screen shows the shortest way (for Spotify: select
+  all liked songs → add to a new playlist → copy link). YouTube Music likes need Takeout or a one-time sign-in that's
+  forgotten afterwards.
+- **Audio quality:** Auto (default), High, Normal, Low, as in Prism's `AudioPick`. Signed out, High is YouTube's best
+  free stream (Opus ~130–160 kbps); 256 kbps AAC needs Premium sign-in. Normal is the biggest stream at most ¾ of
+  High's (signed out: Opus ~70 kbps), Low the smallest (~50 kbps). Prism's "nearest 128 kbps" rule for Normal is not
+  used: signed out it picks the same stream as High (found 2026-12-10). Auto picks from the measured download speed
+  and the read-ahead buffer: the next song drops a level when the buffer runs low, and goes back up when the network
+  recovers. A slower network never stops the song playing: if the buffer is about to run dry, it switches mid-song to
+  a lower stream at the same spot.
+- **Storage stays small and visible.** The library DB holds text only (a song is ~0.5 KB, a play ~50 bytes: a heavy
+  listener adds ~5 MB a year; 5,000 songs ~2.5 MB). Covers are a separate file cache with a cap (default 200 MB, oldest
+  removed first). History older than a year can be folded into monthly counts. A Storage page shows each part's size
+  with a clear button. This is disk, not RAM: SQLite's memory cache is capped at a few MB, and the program itself
+  doesn't grow.
+- **Local profile.** A name, an optional picture and an accent colour; no email, no password. Shown on creation:
+  "Your profile lives only on this computer. No account, no password, nothing is sent anywhere." Several profiles on a
+  shared computer, each with its own likes, playlists and history. Moving to another computer is a backup file.
+

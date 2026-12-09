@@ -3,7 +3,9 @@
 A reference to the Android app we use as our blueprint. Use it to answer "how did Prism do X?" and to find the
 file to read for the full details.
 
-- **Source studied:** `Prism-Fork-WebApp/`, v1.8.5, commit `be2035a7` (2026-11-13)
+- **Source studied:** `Prism-Fork-WebApp/`, v1.8.5, commit `be2035a7` (2026-11-13). **Updated 2026-12-10 to v1.8.9,
+  commit `f4d46377` (2026-12-05)**, fast-forwarded from Yigder/Prism (remote `upstream`, fetch only; push disabled).
+  Sections below describe 1.8.5 unless they say otherwise.
 - **Original project:** <https://github.com/Yigder/Prism> by Yigder, GPL-3.0-or-later
 - **Paths below** are relative to `Prism-Fork-WebApp/app/src/main/java/com/prism/music/` unless they start with `app/`.
 - Related: [PLAN.md](PLAN.md) · [RULES.md](RULES.md) · [TECH-STACK-RESEARCH.md](TECH-STACK-RESEARCH.md)
@@ -327,3 +329,19 @@ comment above the class.
 - **Lyrics:** Better Lyrics, NetEase, KuGou, LyricsPlus, Bini, LRCLIB, Unison, Genius, YouTube Music.
 - **Code and models:** yt-dlp EJS (Unlicense), meriyah, astring, SongRec (GPL-3.0), Spleeter (MIT) via sherpa-onnx, AutoEq
   (MIT), NewPipe Extractor, Haze, Coil, Media3, plus the fonts in 5.13 (SIL OFL).
+
+## Added after 1.8.5
+
+### Spotify sign-in inside the app (1.8.7.5, `data/spotify/SpotifySession.kt`, `SessionWeb.kt`, `SpotifyWeb.kt`)
+- **Unofficial and against Spotify's terms; Prism says so before the sign-in.** Works with free accounts, reads only.
+- The listener signs in on `accounts.spotify.com/login` in a WebView. Then a **hidden** WebView loads
+  `open.spotify.com`; when the page asks for its own token (`open.spotify.com/api/token`), Prism sends that one request
+  itself (the page's headers and the session cookies), keeps the token (~1 h), and gives the page an empty answer, so
+  the page never becomes a player or a Spotify device. No script is injected; non-Spotify hosts get empty answers.
+- With that token it reads the library through the web player's GraphQL (`api-partner.spotify.com/pathfinder/v2/query`)
+  using persisted-query hashes. Spotify changes a hash every few months: built-in ones first (from Meld, GPL-3.0), then
+  a small `spotify/codes.json` in Prism's GitHub repo, fetched only after a hash is refused, so a fix needs no release.
+- `SpotifyLibrary.kt`: one interface over both ways (developer-app Web API, or this sign-in). The sign-in can read
+  followed playlists' songs (the Web API gets 403 for them since February 2026); it has no snapshot ids, so a playlist's
+  song count stands in for one.
+

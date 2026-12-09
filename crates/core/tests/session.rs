@@ -4,9 +4,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use player_core::audio::{PlayState, Player};
-use player_core::music::{MusicSource, Song, SourceError, Stream};
-use player_core::session::Session;
+use mote_core::audio::{PlayState, Player};
+use mote_core::music::{MusicSource, Song, SourceError, Stream};
+use mote_core::session::Session;
 
 struct Fixtures;
 
@@ -15,7 +15,7 @@ impl MusicSource for Fixtures {
         Ok(Vec::new())
     }
 
-    fn stream(&self, id: &str) -> Result<Stream, SourceError> {
+    fn stream(&self, id: &str, _quality: mote_core::music::Quality) -> Result<Stream, SourceError> {
         if id == "missing" {
             return Err(SourceError::Unplayable("Video unavailable".into()));
         }
@@ -50,6 +50,9 @@ fn plays_the_queue_through_and_skips_what_wont_play() {
     };
     player.set_volume(0.05);
     let session = Session::new(player, Arc::new(Fixtures));
+    let played = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = Arc::clone(&played);
+    session.set_on_played(move |song, _secs| log.lock().unwrap().push(song.id));
     session.play(
         vec![song("gapless-1"), song("missing"), song("gapless-2")],
         0,
@@ -89,6 +92,11 @@ fn plays_the_queue_through_and_skips_what_wont_play() {
     assert!(
         !stopped_early,
         "the song after the missing one follows with no stop"
+    );
+    assert_eq!(
+        *played.lock().unwrap(),
+        ["gapless-1", "gapless-2"],
+        "both songs that played count as played, the missing one doesn't"
     );
     assert!(
         end.message

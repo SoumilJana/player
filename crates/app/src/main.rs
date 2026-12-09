@@ -2,19 +2,25 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod covers;
+mod library;
 mod media;
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use player_core::audio::{PlayState, Player};
-use player_core::music::{MusicSource, Song};
-use player_core::queue::Repeat;
-use player_core::session::{Session, SessionStatus};
-use player_core::youtube::YouTubeMusic;
+use mote_core::audio::{PlayState, Player};
+use mote_core::music::{MusicSource, Song};
+use mote_core::queue::Repeat;
+use mote_core::session::{Session, SessionStatus};
+use mote_core::store::library::{Library, PlaylistInfo};
+use mote_core::store::profiles::{Profile, Profiles};
+use mote_core::store::settings::Settings;
+use mote_core::youtube::YouTubeMusic;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
@@ -40,6 +46,25 @@ struct App {
     media: RefCell<Option<media::Media>>,
     timer: slint::Timer,
     visible: Cell<bool>,
+
+    // The profile and its library (library.rs).
+    profiles: RefCell<Profiles>,
+    profile: RefCell<Option<Profile>>,
+    folder: RefCell<Option<PathBuf>>,
+    /// Shared with the session's thread, which counts plays into it.
+    library: Arc<Mutex<Option<Library>>>,
+    settings: RefCell<Settings>,
+    liked: RefCell<HashSet<String>>,
+    collections_model: Rc<VecModel<CollectionRow>>,
+    collection_model: Rc<VecModel<SongRow>>,
+    choices_model: Rc<VecModel<CollectionRow>>,
+    /// The library's playlists as last listed.
+    playlists: RefCell<Vec<PlaylistInfo>>,
+    /// The list shown in the library: 0 Liked songs, then playlists.
+    selected: Cell<usize>,
+    collection: RefCell<Vec<Song>>,
+    /// Songs waiting for "Add to playlist".
+    pending: RefCell<Vec<Song>>,
 }
 
 thread_local! {
@@ -57,14 +82,14 @@ fn with_app(f: impl FnOnce(&Rc<App>)) {
 
 /// Bumped for each search, so the answer to an older one is dropped.
 static SEARCH: AtomicU64 = AtomicU64::new(0);
-/// Set by `PLAYER_AUTOPLAY`: the first search results play, hidden.
+/// Set by `MOTE_AUTOPLAY`: the first search results play, hidden.
 static AUTOPLAY: AtomicBool = AtomicBool::new(false);
 
 fn main() -> Result<(), slint::PlatformError> {
     select_renderer()?;
     let window = MainWindow::new()?;
-    window.set_app_name(player_core::APP_NAME.into());
-    window.set_notice(player_core::NOTICE.into());
+    window.set_app_name(mote_core::APP_NAME.into());
+    window.set_notice(mote_core::NOTICE.into());
     window.set_issues_url(ISSUES_URL.into());
     window.on_open_issues(|| open_in_browser(ISSUES_URL));
 
@@ -86,6 +111,16 @@ fn main() -> Result<(), slint::PlatformError> {
     window.set_queue(ModelRc::from(Rc::clone(&queue_model)));
     window.set_results_text("Search YouTube Music for a song to play.".into());
 
+    let profiles = match Profiles::open(&mote_core::store::data_dir()) {
+        Ok(p) => p,
+        Err(e) => {
+            return show_fatal(
+                &window,
+                &format!("Couldn't open the app's data folder: {e}"),
+            );
+        }
+    };
+
     let tray = Tray::new().ok();
     let app = Rc::new(App {
         window,
@@ -100,10 +135,24 @@ fn main() -> Result<(), slint::PlatformError> {
         media: RefCell::default(),
         timer: slint::Timer::default(),
         visible: Cell::new(true),
+        profiles: RefCell::new(profiles),
+        profile: RefCell::default(),
+        folder: RefCell::default(),
+        library: Arc::default(),
+        settings: RefCell::default(),
+        liked: RefCell::default(),
+        collections_model: Rc::new(VecModel::default()),
+        collection_model: Rc::new(VecModel::default()),
+        choices_model: Rc::new(VecModel::default()),
+        playlists: RefCell::default(),
+        selected: Cell::new(0),
+        collection: RefCell::default(),
+        pending: RefCell::default(),
     });
     APP.with(|a| *a.borrow_mut() = Some(Rc::clone(&app)));
     wire_window(&app);
     wire_tray(&app);
+    library::start(&app);
 
     // What's playing changed: refresh, even with the window hidden, so the OS's media controls follow.
     app.session.set_on_change(|| {
@@ -116,14 +165,15 @@ fn main() -> Result<(), slint::PlatformError> {
     start_timer(&app);
     refresh(&app);
 
-    // For measuring (RULES B1): `PLAYER_AUTOPLAY="a search"` plays the results on repeat with the window hidden.
-    if let Ok(query) = std::env::var("PLAYER_AUTOPLAY") {
+    // For measuring (RULES B1): `MOTE_AUTOPLAY="a search"` plays the results on repeat with the window hidden.
+    if let Ok(query) = std::env::var("MOTE_AUTOPLAY") {
         AUTOPLAY.store(true, Ordering::Relaxed);
         search(query);
     }
 
     // Closing the window hides it to the tray; only Quit (tray menu) ends the app.
     slint::run_event_loop_until_quit()?;
+    with_app(|app| library::close_profile(app));
     APP.with(|a| a.borrow_mut().take());
     Ok(())
 }
@@ -134,7 +184,7 @@ fn start_media(app: &Rc<App>) {
     };
     *app.media.borrow_mut() = media::Media::new(
         app.window.window(),
-        player_core::APP_NAME,
+        mote_core::APP_NAME,
         Arc::clone(&app.session),
         raise,
     );
@@ -203,7 +253,7 @@ fn wire_tray(app: &Rc<App>) {
     let Some(tray) = app.tray.as_ref() else {
         return;
     };
-    tray.set_app_name(player_core::APP_NAME.into());
+    tray.set_app_name(mote_core::APP_NAME.into());
     tray.on_show_window(|| with_app(show_window));
     tray.on_toggle_play(|| with_app(|app| app.session.toggle()));
     tray.on_next(|| with_app(|app| app.session.next()));
@@ -262,7 +312,7 @@ fn search(query: String) {
 fn show_results(
     app: &Rc<App>,
     query: &str,
-    found: Result<Vec<Song>, player_core::music::SourceError>,
+    found: Result<Vec<Song>, mote_core::music::SourceError>,
 ) {
     app.window.set_searching(false);
     match found {
@@ -272,8 +322,12 @@ fn show_results(
                 n => format!("{n} songs for “{query}”. Double-click a song to play it."),
             };
             app.window.set_results_text(text.into());
-            app.results_model
-                .set_vec(songs.iter().map(|s| row(s, false)).collect::<Vec<_>>());
+            app.results_model.set_vec(
+                songs
+                    .iter()
+                    .map(|s| row(s, false, library::is_liked(app, &s.id)))
+                    .collect::<Vec<_>>(),
+            );
             if AUTOPLAY.swap(false, Ordering::Relaxed) && !songs.is_empty() {
                 app.session.play(songs.clone(), 0);
                 app.session.cycle_repeat(); // Off → All
@@ -288,7 +342,7 @@ fn show_results(
     }
 }
 
-fn row(song: &Song, current: bool) -> SongRow {
+fn row(song: &Song, current: bool, liked: bool) -> SongRow {
     let mut subtitle = song.artists.clone();
     if let Some(album) = song.album.as_deref().filter(|a| !a.is_empty()) {
         subtitle.push_str(" · ");
@@ -303,6 +357,7 @@ fn row(song: &Song, current: bool) -> SongRow {
             .unwrap_or_default()
             .into(),
         current,
+        liked,
     }
 }
 
@@ -315,7 +370,7 @@ fn refresh(app: &Rc<App>) {
     if let Some(tray) = app.tray.as_ref() {
         tray.set_playing(s.player.state == PlayState::Playing);
         let tip = s.song.as_ref().map_or_else(
-            || player_core::APP_NAME.to_owned(),
+            || mote_core::APP_NAME.to_owned(),
             |song| format!("{} · {}", song.title, song.artists),
         );
         tray.set_app_name(tip.into());
@@ -336,7 +391,7 @@ fn show_status(app: &Rc<App>, s: &SessionStatus) {
         let rows: Vec<SongRow> = entries
             .iter()
             .enumerate()
-            .map(|(i, e)| row(&e.song, Some(i) == s.index))
+            .map(|(i, e)| row(&e.song, Some(i) == s.index, false))
             .collect();
         if rows.len() == app.queue_model.row_count() {
             for (i, r) in rows.into_iter().enumerate() {
@@ -352,7 +407,7 @@ fn show_status(app: &Rc<App>, s: &SessionStatus) {
     match s.song.as_ref() {
         Some(song) => {
             w.set_now_title(song.title.as_str().into());
-            w.set_now_subtitle(row(song, false).subtitle);
+            w.set_now_subtitle(row(song, false, false).subtitle);
         }
         None => {
             w.set_now_title("Nothing playing".into());
@@ -360,6 +415,16 @@ fn show_status(app: &Rc<App>, s: &SessionStatus) {
         }
     }
     show_cover(app, s.song.as_ref().and_then(|song| song.thumbnail.clone()));
+    let liked = s
+        .song
+        .as_ref()
+        .is_some_and(|song| library::is_liked(app, &song.id));
+    if w.get_now_liked() != liked {
+        w.set_now_liked(liked);
+    }
+    if w.get_page() == 4 {
+        library::show_quality_now(app);
+    }
 
     let state = s.player.state;
     w.set_playing(state == PlayState::Playing);

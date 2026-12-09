@@ -5,9 +5,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use player_core::audio::PlayState;
-use player_core::music::Song;
-use player_core::session::{Session, SessionStatus};
+use mote_core::audio::PlayState;
+use mote_core::music::Song;
+use mote_core::session::{Session, SessionStatus};
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
     SeekDirection,

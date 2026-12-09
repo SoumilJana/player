@@ -7,7 +7,7 @@ mod search;
 
 use std::sync::Mutex;
 
-use crate::music::{MusicSource, Song, SourceError, Stream};
+use crate::music::{MusicSource, Quality, Song, SourceError, Stream};
 
 pub use player::{AudioChoice, pick_audio};
 
@@ -39,15 +39,15 @@ impl MusicSource for YouTubeMusic {
         self.search.songs(query)
     }
 
-    fn stream(&self, song_id: &str) -> Result<Stream, SourceError> {
-        if let Some(s) = self.resolver().cached(song_id) {
-            return Ok(s);
+    fn stream(&self, song_id: &str, quality: Quality) -> Result<Stream, SourceError> {
+        if let Some(f) = self.resolver().cached(song_id) {
+            return f.stream(quality);
         }
         // The request runs without the lock held, so a slow answer doesn't hold up other songs.
         let client = self.resolver().client();
         let found = player::resolve(&client, song_id)?;
         self.resolver().store(song_id, &found);
-        Ok(found)
+        found.stream(quality)
     }
 
     fn forget_stream(&self, song_id: &str) {

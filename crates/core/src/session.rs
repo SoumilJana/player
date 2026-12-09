@@ -8,18 +8,38 @@
 //! have been turned away or expired), and a song that still won't play is skipped.
 
 use std::collections::{HashSet, VecDeque};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
+use crate::audio::source::net_stats;
 use crate::audio::{PlayState, Player, PlayerEvent, Status};
-use crate::music::{MusicSource, Song, SourceError, Stream};
+use crate::music::{MusicSource, Quality, Song, SourceError, Stream};
 use crate::queue::{Entry, Queue, Repeat};
+use crate::store::settings::QualitySetting;
 
 /// Previous goes back to the start of the song instead, after this much of it.
 const RESTART_AFTER_SECS: f64 = 3.0;
 /// Stream URLs remembered for telling which queue entry is being heard.
 const KNOWN_URLS: usize = 6;
+/// How often the network is checked while a stream plays on "Auto".
+const NET_CHECK: Duration = Duration::from_secs(2);
+/// After a stall, "Auto" doesn't go back up for this long.
+const CALM_AFTER_STALL: Duration = Duration::from_secs(120);
+/// A song counts as played after this much of it, or half of it if shorter (as Last.fm counts a scrobble).
+const PLAYED_SECS: f64 = 30.0;
+
+/// The quality "Auto" picks for a download speed (kbps): room for the stream at about three times its bitrate.
+fn quality_for_speed(kbps: Option<u32>) -> Quality {
+    match kbps {
+        None => Quality::High,
+        Some(k) if k >= 600 => Quality::High,
+        Some(k) if k >= 250 => Quality::Normal,
+        Some(_) => Quality::Low,
+    }
+}
 
 /// What the screen shows.
 #[derive(Clone, Debug)]
@@ -37,6 +57,9 @@ pub struct SessionStatus {
     pub message: Option<String>,
     /// Changes whenever the queue's songs or order change.
     pub queue_version: u64,
+    pub quality: QualitySetting,
+    /// The stream playing: the quality picked and its bitrate.
+    pub stream: Option<(Quality, u32)>,
 }
 
 enum Msg {
@@ -52,11 +75,13 @@ enum Msg {
     Remove(usize),
     Shuffle(bool),
     CycleRepeat,
+    SetQuality(QualitySetting),
     Event(PlayerEvent),
     Resolved {
         token: u64,
         uid: u64,
         purpose: Purpose,
+        quality: Quality,
         found: Result<Stream, SourceError>,
     },
     Quit,
@@ -78,6 +103,9 @@ struct Shared {
     message: Option<String>,
     version: u64,
     on_change: Option<Arc<dyn Fn() + Send + Sync>>,
+    on_played: Option<Arc<dyn Fn(Song, u32) + Send + Sync>>,
+    quality: QualitySetting,
+    stream: Option<(Quality, u32)>,
 }
 
 fn lock(m: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -109,6 +137,9 @@ impl Session {
             message: None,
             version: 0,
             on_change: None,
+            on_played: None,
+            quality: QualitySetting::Auto,
+            stream: None,
         }));
         let ctl = Controller {
             tx: tx.clone(),
@@ -119,9 +150,14 @@ impl Session {
             queue_token: 0,
             loaded: None,
             queued: None,
+            queued_stream: None,
             urls: VecDeque::new(),
             retried: None,
             unplayable: HashSet::new(),
+            level: Quality::High,
+            stalls_seen: net_stats().stalls,
+            last_stall: None,
+            heard: None,
         };
         let thread = std::thread::Builder::new()
             .name("session".into())
@@ -144,6 +180,17 @@ impl Session {
     /// so the OS's media controls can follow.
     pub fn set_on_change(&self, f: impl Fn() + Send + Sync + 'static) {
         lock(&self.shared).on_change = Some(Arc::new(f));
+    }
+
+    /// Called from the controller thread when a song has been heard long enough to count as played, with how many
+    /// seconds of it were heard.
+    pub fn set_on_played(&self, f: impl Fn(Song, u32) + Send + Sync + 'static) {
+        lock(&self.shared).on_played = Some(Arc::new(f));
+    }
+
+    /// How streams are chosen. A fixed quality applies at once, from where the song is.
+    pub fn set_quality(&self, quality: QualitySetting) {
+        self.send(Msg::SetQuality(quality));
     }
 
     /// Replaces the queue with `songs` and plays the one at `start`.
@@ -215,6 +262,8 @@ impl Session {
             loading: s.loading,
             message: s.message.clone(),
             queue_version: s.version,
+            quality: s.quality,
+            stream: s.stream,
             player,
         }
     }
@@ -250,22 +299,132 @@ struct Controller {
     loaded: Option<(u64, String)>,
     /// The entry handed to the engine to follow.
     queued: Option<(u64, String)>,
+    /// Its stream's quality and bitrate.
+    queued_stream: Option<(Quality, u32)>,
     /// Recent stream URLs and their entries, to tell which one the engine is playing.
     urls: VecDeque<(String, u64)>,
     /// The entry already tried a second time after a failure.
     retried: Option<u64>,
     /// Entries the source said won't play, passed over when looking ahead.
     unplayable: HashSet<u64>,
+    /// The quality "Auto" is at now.
+    level: Quality,
+    /// Network stalls already acted on.
+    stalls_seen: u64,
+    last_stall: Option<Instant>,
+    /// The song being heard (its entry), for counting it as played when it ends or is left.
+    heard: Option<(u64, Song)>,
 }
 
 impl Controller {
     fn run(mut self, rx: &Receiver<Msg>) {
-        while let Ok(msg) = rx.recv() {
+        loop {
+            // Waking every few seconds only while a stream plays on "Auto"; otherwise the thread sleeps (RULES B1).
+            let msg = if self.watching_network() {
+                match rx.recv_timeout(NET_CHECK) {
+                    Ok(m) => m,
+                    Err(RecvTimeoutError::Timeout) => {
+                        self.check_network();
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            } else {
+                match rx.recv() {
+                    Ok(m) => m,
+                    Err(_) => return,
+                }
+            };
             if matches!(msg, Msg::Quit) {
                 return;
             }
             self.handle(msg);
         }
+    }
+
+    fn watching_network(&self) -> bool {
+        self.shared().quality == QualitySetting::Auto
+            && self.level > Quality::Low
+            && self
+                .loaded
+                .as_ref()
+                .is_some_and(|l| l.1.starts_with("http"))
+            && self.player.status().state == PlayState::Playing
+    }
+
+    /// The network stalled mid-song on "Auto": step down a quality and carry on from the same place, so the song
+    /// keeps playing.
+    fn check_network(&mut self) {
+        let stats = net_stats();
+        if stats.stalls <= self.stalls_seen {
+            return;
+        }
+        self.stalls_seen = stats.stalls;
+        self.last_stall = Some(Instant::now());
+        let Some(lower) = self.level.lower() else {
+            return;
+        };
+        self.level = lower;
+        let at = self.player.status().position_secs;
+        self.load_current(at, true);
+        self.shared().message = Some(format!(
+            "The network is slow: playing at {} quality",
+            lower.name()
+        ));
+        self.changed(false);
+    }
+
+    /// The quality to look a stream up at.
+    fn quality(&mut self) -> Quality {
+        let setting = self.shared().quality;
+        match setting {
+            QualitySetting::Fixed(q) => q,
+            QualitySetting::Auto => {
+                let stats = net_stats();
+                if stats.stalls > self.stalls_seen {
+                    self.stalls_seen = stats.stalls;
+                    self.last_stall = Some(Instant::now());
+                    self.level = self.level.lower().unwrap_or(self.level);
+                }
+                let target = quality_for_speed(stats.kbps);
+                let calm = self
+                    .last_stall
+                    .is_none_or(|t| t.elapsed() >= CALM_AFTER_STALL);
+                if target < self.level {
+                    self.level = target;
+                } else if target > self.level && calm {
+                    // Back up one step at a time, a song at a time.
+                    self.level = self.level.higher().unwrap_or(self.level);
+                }
+                self.level
+            }
+        }
+    }
+
+    /// The song heard so far is left after `secs` seconds of it: counted as played if that was enough.
+    fn finish_heard(&mut self, secs: f64) {
+        let Some((_, song)) = self.heard.take() else {
+            return;
+        };
+        let length = song.duration_secs.map(f64::from);
+        let enough = secs >= PLAYED_SECS || length.is_some_and(|l| l > 0.0 && secs >= l / 2.0);
+        if !enough {
+            return;
+        }
+        let on_played = self.shared().on_played.clone();
+        if let Some(f) = on_played {
+            f(song, secs.round() as u32);
+        }
+    }
+
+    /// The length of the song heard, for one that played to its end.
+    fn heard_length(&self) -> f64 {
+        let status = self.player.status();
+        self.heard
+            .as_ref()
+            .and_then(|(_, s)| s.duration_secs.map(f64::from))
+            .or(status.duration_secs)
+            .unwrap_or(status.position_secs)
     }
 
     fn shared(&self) -> MutexGuard<'_, Shared> {
@@ -359,6 +518,28 @@ impl Controller {
                 self.shared().queue.set_shuffle(on);
                 self.after_edit(false);
             }
+            Msg::SetQuality(q) => {
+                let was = std::mem::replace(&mut self.shared().quality, q);
+                if was == q {
+                    return;
+                }
+                if let QualitySetting::Fixed(fixed) = q {
+                    self.level = fixed;
+                }
+                // Applies at once, from where the song is (the stream list is cached: no wait for most songs).
+                let playing = self.loaded.is_some()
+                    && matches!(
+                        self.player.status().state,
+                        PlayState::Playing | PlayState::Paused
+                    );
+                if playing {
+                    let status = self.player.status();
+                    self.load_current(status.position_secs, status.state == PlayState::Playing);
+                } else {
+                    self.queue_following();
+                }
+                self.changed(false);
+            }
             Msg::CycleRepeat => {
                 let mut s = self.shared();
                 let r = s.queue.repeat().cycled();
@@ -371,8 +552,9 @@ impl Controller {
                 token,
                 uid,
                 purpose,
+                quality,
                 found,
-            } => self.on_resolved(token, uid, purpose, found),
+            } => self.on_resolved(token, uid, purpose, quality, found),
             Msg::Quit => {}
         }
     }
@@ -398,6 +580,16 @@ impl Controller {
 
     /// Looks up the current song's stream, then plays it from `at`.
     fn load_current(&mut self, at: f64, play: bool) {
+        // Leaving the song heard so far (not reloading it): count it if enough was heard.
+        let current_uid = self.shared().queue.current().map(|e| e.uid);
+        if self
+            .heard
+            .as_ref()
+            .is_some_and(|(uid, _)| Some(*uid) != current_uid)
+        {
+            let secs = self.player.status().position_secs;
+            self.finish_heard(secs);
+        }
         self.token += 1;
         self.queue_token += 1;
         self.queued = None;
@@ -414,7 +606,8 @@ impl Controller {
             s.message = None;
             s.audible = None;
         }
-        self.resolve(entry, self.token, Purpose::Load { at, play });
+        let quality = self.quality();
+        self.resolve(entry, self.token, Purpose::Load { at, play }, quality);
     }
 
     /// Looks up the stream of the song that follows the current one, to hand to the engine ahead of time.
@@ -446,21 +639,23 @@ impl Controller {
                 .filter(|e| !self.unplayable.contains(&e.uid))
         };
         if let Some(entry) = following {
-            self.resolve(entry, self.queue_token, Purpose::Queue);
+            let quality = self.quality();
+            self.resolve(entry, self.queue_token, Purpose::Queue, quality);
         }
     }
 
-    fn resolve(&self, entry: Entry, token: u64, purpose: Purpose) {
+    fn resolve(&self, entry: Entry, token: u64, purpose: Purpose, quality: Quality) {
         let source = Arc::clone(&self.source);
         let tx = self.tx.clone();
         let spawned = std::thread::Builder::new()
             .name("stream-lookup".into())
             .spawn(move || {
-                let found = source.stream(&entry.song.id);
+                let found = source.stream(&entry.song.id, quality);
                 let _ = tx.send(Msg::Resolved {
                     token,
                     uid: entry.uid,
                     purpose,
+                    quality,
                     found,
                 });
             });
@@ -490,6 +685,7 @@ impl Controller {
         token: u64,
         uid: u64,
         purpose: Purpose,
+        quality: Quality,
         found: Result<Stream, SourceError>,
     ) {
         match purpose {
@@ -503,7 +699,11 @@ impl Controller {
                             .load_at(&stream.url, stream.duration_secs, at, play);
                         self.remember(&stream.url, uid);
                         self.loaded = Some((uid, stream.url));
-                        self.shared().loading = false;
+                        {
+                            let mut s = self.shared();
+                            s.loading = false;
+                            s.stream = Some((quality, stream.kbps));
+                        }
                         self.queue_following();
                     }
                     Err(e) => {
@@ -531,6 +731,7 @@ impl Controller {
                             .queue_next_with_duration(Some(&stream.url), stream.duration_secs);
                         self.remember(&stream.url, uid);
                         self.queued = Some((uid, stream.url));
+                        self.queued_stream = Some((quality, stream.kbps));
                     }
                     // A song that won't play is passed over now, so the one after it follows with no gap.
                     Err(e @ SourceError::Unplayable(_)) => {
@@ -571,6 +772,7 @@ impl Controller {
                     return;
                 }
                 let before = self.loaded.as_ref().map(|l| l.0);
+                let stream = self.queued_stream.take();
                 {
                     let mut s = self.shared();
                     if let Some(i) = s.queue.find(uid) {
@@ -581,6 +783,7 @@ impl Controller {
                     if s.audible.is_none() {
                         s.audible = before;
                     }
+                    s.stream = stream;
                 }
                 self.loaded = Some((uid, url));
                 self.queue_following();
@@ -588,11 +791,27 @@ impl Controller {
             }
             PlayerEvent::Started { input } => {
                 let uid = self.uid_of(&input);
+                if let Some(uid) = uid
+                    && self.heard.as_ref().is_none_or(|(h, _)| *h != uid)
+                {
+                    // Gaplessly on from the song before, which played to its end.
+                    if self.heard.is_some() {
+                        let length = self.heard_length();
+                        self.finish_heard(length);
+                    }
+                    let song = {
+                        let s = self.shared();
+                        s.queue.find(uid).map(|i| s.queue.entries()[i].song.clone())
+                    };
+                    self.heard = song.map(|song| (uid, song));
+                }
                 self.shared().audible = uid;
                 self.changed(false);
             }
             PlayerEvent::Failed { input, error } => self.on_failed(&input, error),
             PlayerEvent::Ended => {
+                let length = self.heard_length();
+                self.finish_heard(length);
                 // Normally the next song was queued and the engine went on by itself. If its lookup failed or
                 // came too late, look it up now.
                 let following = self.shared().queue.following();

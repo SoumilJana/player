@@ -1,7 +1,7 @@
 //! Gapless decoding: one continuous 441 Hz tone, cut into two 1-second MP3s by LAME (which records the encoder
 //! delay and padding). Decoded back to back, they must give back exactly 2 s with no jump at the join.
 
-use player_core::audio::decode::TrackDecoder;
+use mote_core::audio::decode::TrackDecoder;
 
 fn decode_all(name: &str) -> Vec<f32> {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));

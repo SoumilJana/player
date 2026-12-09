@@ -1,4 +1,4 @@
-# Player _(working name)_
+# Mote
 
 A **lightweight desktop music player** for **Windows, macOS and Linux**, written in Rust. It is built to stay out of the
 way: you can leave it playing while you game, edit video or compile, and barely notice it's there.
@@ -8,8 +8,10 @@ way: you can leave it playing while you game, edit video or compile, and barely 
 > music app, but it is **not made or supported by him**. Please report bugs in **this repository's Issues**, never in Prism's.
 > It is not affiliated with Google, YouTube, Spotify or Apple.
 
-**Status:** early development, Phase 2 of 10. It searches YouTube Music and plays songs with a queue, media keys
-and a tray icon. No sign-in, library or lyrics yet.
+**Status:** early development, Phase 3 of 10. It searches YouTube Music and plays songs with a queue, media keys
+and a tray icon, and keeps a local profile with your likes, playlists and plays. No sign-in, imports or lyrics yet.
+
+**Name:** Mote, said the British way (rhymes with "boat"): a speck of dust drifting in a sunbeam.
 
 ---
 
@@ -29,10 +31,10 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 
 | Phase | What it delivers | Status |
 |---|---|---|
-| 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (installers wait for the name) |
+| 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Home, Explore, album/artist/playlist pages, sign-in | ⚪ |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a done (profiles, library, quality) |
 | 4. Lyrics & look | Synced word-by-word lyrics, colours from album art | ⚪ |
 | 5. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
 | 6. Smart | Mixes, radio, Replay/Rewind, imports, backup | ⚪ |
@@ -223,6 +225,70 @@ Freeing the screen while hidden is an option if memory gets tight in later phase
 **Left open:** the tray on macOS and Linux (CI builds it, untested by hand). Not in this phase: songs YouTube only
 plays signed in (they show YouTube's reason) come with sign-in in Phase 3.
 
+### Phase 3: Browse & library (started 2026-12-10) 🟡
+
+Phase 3 is split in four: **3a** profiles, library and audio quality (done); **3b** Home, Explore and album, artist
+and playlist pages; **3c** bringing your music from other apps (playlist links and export files, with a review of
+the matches); **3d** optional sign-in, last. Signed-out comes first so nothing needs an account.
+
+**What was done (3a)**
+- **Name:** the app is now **Mote**. The window, tray, program (`mote.exe`) and data folder use it; data in the old
+  `player-working-name` folder is moved over on first start.
+- **Icon:** a trail of three motes (design B, `ui/icons/mote.svg`). The tray shows it amber while playing and grey
+  otherwise: two still images, swapped only when playback changes, so the tray never wakes the app.
+- **Local profiles:** "Who's listening?" on first start: a name and a colour, no account, no password. The screen
+  says so: *"Your profile lives only on this computer. No account, no password, nothing is sent anywhere."* Switch,
+  rename, recolour or delete from Settings.
+- **Library per profile** (SQLite, one file): likes, playlists (create, rename, delete, reorder, remove), and plays.
+  A song counts as played after 30 s or half its length (as Last.fm counts). Plays older than 12 months are folded
+  into monthly counts, so the file grows slowly. Settings shows its size and has *Clear history* and *Free unused
+  space*.
+- **Audio quality:** Auto (default), High, Normal, Low. High is the best stream without an account (Opus ~135 kbps);
+  Normal about 70 kbps; Low about 50 kbps. Auto measures the download speed while streaming; if playback has to
+  wait for the network it drops a level and carries on from the same spot, and goes back up a level per song after
+  two calm minutes. Changing the setting mid-song switches stream at the same spot.
+- **Screens:** Library (Liked songs and playlists; play, shuffle), Settings (profile, quality, storage), hearts and
+  "+ Playlist" on every song.
+- **Prism reference updated to 1.8.9** (read-only copy): it gained a Spotify in-app sign-in, noted for 3c/3d.
+- 34 automated tests (was 27): profiles, settings, the library database, quality picking, play counting.
+
+**What we achieved** (Windows, release build, streaming Opus from YouTube Music)
+
+| Measure | Target | Result | |
+|---|---|---|---|
+| CPU, playing minimized | ≤ 1% | **0.056–0.070%** in quiet 5-minute samples | ✅ about 15× under |
+| RAM, playing minimized | ≤ 150 MB | **58.4–60.3 MB** working set, 19.9–21.7 MB private | ✅ 2.5× under |
+| CPU and RAM while using the window | | 0.106–0.130%, up to 67 MB (70.6 MB peak) | ✅ |
+| Startup to a window | ≤ 2 s | **0.06–0.83 s** (6.0 s once, the first start of a new build, when Windows checks the new file) | ✅ |
+| Library on disk | small | **100 KB** with 2 songs, 2 playlists, 1 play | ✅ |
+| Program size | small | **21.9 MB** | ⚠️ grew |
+
+The minimized numbers come from short runs. Samples taken while other work was running on the computer read
+0.12–0.14%, so the quiet samples are the fair ones. A full 45-minute run is left for after the next big upgrade.
+
+**Checked by hand on Windows:** first-start profile screen, the profile being remembered after a restart, likes,
+a new playlist, Library play and shuffle, Settings, and switching quality mid-song (High 135 kbps → Low 52 kbps).
+Normal picked the same stream as High (Prism's rule does that without an account); fixed so it's ~70 kbps.
+
+**Compared with Phase 2**
+
+| Measure | Phase 2 | Phase 3a | Change |
+|---|---|---|---|
+| CPU, app playing minimized | 0.034–0.071% (45 min) | **0.056–0.070%** (quiet samples, short runs) | ➖ same range |
+| RAM, app playing minimized | ~60 MB (~22 MB private) | **58–60 MB** (20–22 MB private) | ➖ same |
+| Startup to a window | not measured for the full app | **0.06–0.83 s** | ✅ first measurement, well under 2 s |
+| Program size | 19.5 MB | **21.9 MB** | ⚠️ +2.4 MB (SQLite and the new screens) |
+| Data kept on this computer | none | profiles, likes, playlists, plays; 100 KB | ✅ |
+| Audio quality | best stream only | Auto, High, Normal, Low | ✅ |
+| Automated tests | 27 | 34 | ✅ |
+
+Improved: the app now remembers you: profiles, likes, playlists and plays, all on this computer, plus quality that
+follows the network, with no measurable cost in the background. Fell back: the program grew 2.4 MB, mostly SQLite.
+Not yet as sure as Phase 2: the background figures come from short runs, not a 45-minute one.
+
+**Left open:** 3b (Home, Explore, album/artist/playlist pages), 3c (imports), 3d (sign-in); a full 45-minute
+minimized run; the Normal fix checked in the app; installers with the new name and icon.
+
 ---
 
 ## Conclusion so far
@@ -233,7 +299,9 @@ gapless, seeks exactly, and survives headphones being plugged in and out. The co
 every feature is written from scratch, and the program has grown to 19.5 MB. Phase 2 made it a usable player:
 search YouTube Music, queue songs and control them from the keyboard or the tray. Streaming from the internet
 costs little: a 45-minute run with the window closed stayed at **about 60 MB and 0.03–0.07% CPU**, flat the whole
-time. Next up: **Phase 3**: Home, album, artist and playlist pages, and signing in to your own library.
+time. Phase 3a gave it a name, **Mote**, and a memory: local profiles with likes, playlists and plays, and audio
+quality that follows the network, at the same ~60 MB and well under 0.1% CPU in the background. Next up: **Phase
+3b**: Home, Explore, and album, artist and playlist pages.
 
 ---
 

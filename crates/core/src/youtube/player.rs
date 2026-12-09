@@ -17,7 +17,7 @@ use reqwest::header::{CONTENT_TYPE, USER_AGENT};
 use serde_json::{Value, json};
 
 use super::VISIONOS_USER_AGENT;
-use crate::music::{SourceError, Stream};
+use crate::music::{Quality, SourceError, Stream};
 
 const API: &str = "https://www.youtube.com/youtubei/v1";
 /// The visionOS app version asked as (NewPipe 0.26.5's, as in Prism). If YouTube stops answering it, newer NewPipe
@@ -37,7 +37,7 @@ pub(super) struct Client {
 
 pub(super) struct Resolver {
     client: Client,
-    cache: HashMap<String, Stream>,
+    cache: HashMap<String, Formats>,
 }
 
 impl Resolver {
@@ -60,14 +60,14 @@ impl Resolver {
         self.client.clone()
     }
 
-    pub(super) fn cached(&mut self, id: &str) -> Option<Stream> {
+    pub(super) fn cached(&mut self, id: &str) -> Option<Formats> {
         let now = Instant::now();
-        self.cache.retain(|_, s| s.expires > now);
+        self.cache.retain(|_, f| f.expires > now);
         self.cache.get(id).cloned()
     }
 
-    pub(super) fn store(&mut self, id: &str, stream: &Stream) {
-        self.cache.insert(id.to_owned(), stream.clone());
+    pub(super) fn store(&mut self, id: &str, formats: &Formats) {
+        self.cache.insert(id.to_owned(), formats.clone());
     }
 
     pub(super) fn forget(&mut self, id: &str) {
@@ -156,10 +156,37 @@ fn player_answer(client: &Client, id: &str) -> Result<Value, SourceError> {
     post(client, "player", body, Some(&visitor(client)?))
 }
 
-/// Asks YouTube for `id`'s streams and picks the audio one to play. Blocking.
-pub(super) fn resolve(client: &Client, id: &str) -> Result<Stream, SourceError> {
+/// Asks YouTube for `id`'s audio streams. Blocking.
+pub(super) fn resolve(client: &Client, id: &str) -> Result<Formats, SourceError> {
     let res = player_answer(client, id)?;
     parse(&res, Instant::now())
+}
+
+/// A song's playable audio streams, from one player answer: any quality can be picked from them until they expire.
+#[derive(Clone, Debug)]
+pub(super) struct Formats {
+    choices: Vec<AudioChoice>,
+    urls: Vec<String>,
+    lengths: Vec<Option<f64>>,
+    /// The song's length from its details, for streams that don't give their own.
+    length: Option<f64>,
+    expires: Instant,
+}
+
+impl Formats {
+    pub(super) fn stream(&self, quality: Quality) -> Result<Stream, SourceError> {
+        let pick = pick_audio(&self.choices, quality).ok_or_else(|| {
+            SourceError::Unplayable("no audio stream YouTube lets play signed out".into())
+        })?;
+        let choice = &self.choices[pick];
+        Ok(Stream {
+            url: self.urls[pick].clone(),
+            mime: choice.mime.clone(),
+            kbps: choice.kbps,
+            duration_secs: self.lengths[pick].or(self.length),
+            expires: self.expires,
+        })
+    }
 }
 
 /// One audio format of a player answer.
@@ -192,24 +219,55 @@ impl AudioChoice {
     }
 }
 
-/// Which audio format to play: the best by [`AudioChoice::worth`], Opus first when equal. A dubbed track is only
-/// used when there's nothing else. Port of Prism's `AudioPick.pick` at its "High" quality, the default on Wi-Fi.
-pub fn pick_audio(choices: &[AudioChoice]) -> Option<usize> {
+/// Streams this close in bitrate are the same tier.
+const TIER_KBPS: u32 = 24;
+
+/// Which audio format to play at `quality`. High is the best by [`AudioChoice::worth`] (Opus first when equal), as
+/// in Prism's `AudioPick.pick`. Normal is the biggest stream at most three quarters of High's bitrate (Opus first), so
+/// it always saves data: signed out that's Opus ~70 kbps under High's ~135 (Prism's "nearest 128" picked the same
+/// stream as High there). Low is the smallest, Opus if it's about as small. A dubbed track is only used when there's
+/// nothing else.
+pub fn pick_audio(choices: &[AudioChoice], quality: Quality) -> Option<usize> {
     let mut usable: Vec<usize> = (0..choices.len())
         .filter(|&i| choices[i].original)
         .collect();
     if usable.is_empty() {
         usable = (0..choices.len()).collect();
     }
-    usable.into_iter().max_by(|&a, &b| {
-        let (a, b) = (&choices[a], &choices[b]);
-        a.worth()
-            .total_cmp(&b.worth())
-            .then(a.opus().cmp(&b.opus()))
-    })
+    let c = |i: usize| &choices[i];
+    let not_opus = |i: usize| u8::from(!c(i).opus());
+    let best = usable.iter().copied().max_by(|&a, &b| {
+        c(a).worth()
+            .total_cmp(&c(b).worth())
+            .then(c(a).opus().cmp(&c(b).opus()))
+    })?;
+    match quality {
+        Quality::High => Some(best),
+        Quality::Normal => {
+            let limit = c(best).nominal() * 3 / 4;
+            let below: Vec<usize> = usable
+                .into_iter()
+                .filter(|&i| c(i).nominal() <= limit)
+                .collect();
+            let Some(top) = below.iter().map(|&i| c(i).nominal()).max() else {
+                return Some(best); // Nothing smaller to save data with.
+            };
+            below
+                .into_iter()
+                .filter(|&i| c(i).nominal() + TIER_KBPS >= top)
+                .min_by_key(|&i| (not_opus(i), std::cmp::Reverse(c(i).nominal())))
+        }
+        Quality::Low => {
+            let smallest = usable.iter().map(|&i| c(i).nominal()).min()?;
+            usable
+                .into_iter()
+                .filter(|&i| c(i).nominal() <= smallest + TIER_KBPS / 2)
+                .min_by_key(|&i| (not_opus(i), c(i).nominal()))
+        }
+    }
 }
 
-fn parse(res: &Value, now: Instant) -> Result<Stream, SourceError> {
+fn parse(res: &Value, now: Instant) -> Result<Formats, SourceError> {
     let status = res["playabilityStatus"]["status"].as_str().unwrap_or("");
     if status != "OK" {
         let reason = res["playabilityStatus"]["reason"]
@@ -271,24 +329,23 @@ fn parse(res: &Value, now: Instant) -> Result<Stream, SourceError> {
                 .map(|ms| ms / 1000.0),
         );
     }
-    let pick = pick_audio(&choices).ok_or_else(|| {
-        SourceError::Unplayable("no audio stream YouTube lets play signed out".into())
-    })?;
+    if choices.is_empty() {
+        return Err(SourceError::Unplayable(
+            "no audio stream YouTube lets play signed out".into(),
+        ));
+    }
     let expires_in = data["expiresInSeconds"]
         .as_str()
         .and_then(|s| s.parse().ok())
         .unwrap_or(3600u64);
-    let expires = now + Duration::from_secs(expires_in).saturating_sub(EXPIRY_MARGIN);
-    let choice = &choices[pick];
-    let length = details["lengthSeconds"]
-        .as_str()
-        .and_then(|s| s.parse::<f64>().ok());
-    Ok(Stream {
-        url: urls.swap_remove(pick),
-        mime: choice.mime.clone(),
-        kbps: choice.kbps,
-        duration_secs: lengths[pick].or(length),
-        expires,
+    Ok(Formats {
+        choices,
+        urls,
+        lengths,
+        length: details["lengthSeconds"]
+            .as_str()
+            .and_then(|s| s.parse::<f64>().ok()),
+        expires: now + Duration::from_secs(expires_in).saturating_sub(EXPIRY_MARGIN),
     })
 }
 
@@ -312,7 +369,7 @@ mod tests {
             choice("audio/mp4", "mp4a.40.2", 130),
             choice("audio/webm", "opus", 128),
         ];
-        assert_eq!(pick_audio(&c), Some(1));
+        assert_eq!(pick_audio(&c, Quality::High), Some(1));
     }
 
     #[test]
@@ -321,7 +378,7 @@ mod tests {
             choice("audio/webm", "opus", 135),
             choice("audio/mp4", "mp4a.40.2", 256),
         ];
-        assert_eq!(pick_audio(&c), Some(1));
+        assert_eq!(pick_audio(&c, Quality::High), Some(1));
     }
 
     #[test]
@@ -329,7 +386,7 @@ mod tests {
         let mut dub = choice("audio/webm", "opus", 160);
         dub.original = false;
         let c = [dub, choice("audio/mp4", "mp4a.40.2", 128)];
-        assert_eq!(pick_audio(&c), Some(1));
+        assert_eq!(pick_audio(&c, Quality::High), Some(1));
     }
 
     #[test]
@@ -347,10 +404,45 @@ mod tests {
                 ]
             }
         });
-        let s = parse(&res, Instant::now()).unwrap();
+        let s = parse(&res, Instant::now())
+            .unwrap()
+            .stream(Quality::High)
+            .unwrap();
         assert_eq!(s.url, "https://a251");
         assert_eq!(s.mime, "audio/webm");
         assert_eq!(s.duration_secs, Some(200.021));
+    }
+
+    #[test]
+    fn normal_and_low_pick_smaller_streams() {
+        // A typical signed-out answer: Opus 249 (~50), 250 (~70), 251 (~135), AAC 139 (~48), 140 (~130).
+        let c = [
+            choice("audio/webm", "opus", 135),
+            choice("audio/webm", "opus", 70),
+            choice("audio/webm", "opus", 50),
+            choice("audio/mp4", "mp4a.40.5", 48),
+            choice("audio/mp4", "mp4a.40.2", 130),
+        ];
+        assert_eq!(pick_audio(&c, Quality::High), Some(0));
+        assert_eq!(
+            pick_audio(&c, Quality::Normal),
+            Some(1),
+            "smaller than High, Opus"
+        );
+        assert_eq!(
+            pick_audio(&c, Quality::Low),
+            Some(2),
+            "Opus when it's about as small"
+        );
+        // Premium's 256 AAC: Normal takes the ~135 Opus. With one stream only, every level gets it.
+        let p = [
+            choice("audio/mp4", "mp4a.40.2", 256),
+            choice("audio/webm", "opus", 135),
+        ];
+        assert_eq!(pick_audio(&p, Quality::Normal), Some(1));
+        assert_eq!(pick_audio(&p, Quality::High), Some(0));
+        let one = [choice("audio/webm", "opus", 135)];
+        assert_eq!(pick_audio(&one, Quality::Normal), Some(0));
     }
 
     #[test]

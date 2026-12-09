@@ -1,12 +1,12 @@
 //! Plays files or URLs from the command line, with no UI: the first one now, the rest gaplessly after it.
 //! Used to check the audio engine and to measure it alone (rule B1).
 //!
-//! `cargo run --release -p player-core --example play -- <file-or-url> [more ...]`
+//! `cargo run --release -p mote-core --example play -- <file-or-url> [more ...]`
 //! Optional: `--seek <secs>` seeks once after two seconds.
 
 use std::time::Duration;
 
-use player_core::audio::{PlayState, Player, display_name};
+use mote_core::audio::{PlayState, Player, display_name};
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();

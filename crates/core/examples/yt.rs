@@ -3,9 +3,9 @@
 
 use std::time::{Duration, Instant};
 
-use player_core::audio::{PlayState, Player};
-use player_core::music::MusicSource;
-use player_core::youtube::YouTubeMusic;
+use mote_core::audio::{PlayState, Player};
+use mote_core::music::MusicSource;
+use mote_core::youtube::YouTubeMusic;
 
 fn main() {
     let query = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
@@ -21,7 +21,12 @@ fn main() {
     }
     let song = songs.first().expect("no results");
     let t = Instant::now();
-    let stream = yt.stream(&song.id).expect("stream");
+    let quality = match std::env::var("QUALITY").as_deref() {
+        Ok("low") => mote_core::music::Quality::Low,
+        Ok("normal") => mote_core::music::Quality::Normal,
+        _ => mote_core::music::Quality::High,
+    };
+    let stream = yt.stream(&song.id, quality).expect("stream");
     println!(
         "stream: {} {} kbps in {:?}",
         stream.mime,

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- Mote tray icon (design B, a trail of motes). Amber while playing, grey when not. -->
+  <g fill="#E39B2E">
+    <circle cx="11" cy="5" r="3"/>
+    <circle cx="5.5" cy="10.5" r="1.9"/>
+    <circle cx="2" cy="14" r="1.1"/>
+  </g>
+</svg>
