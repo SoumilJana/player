@@ -1,11 +1,20 @@
-//! Cover art: fetched on a short-lived thread, decoded and shrunk to display size there, then shown on the UI thread.
-//! Only the cover of the song playing is kept in memory (rule B1).
+//! Cover art: read from the cover cache on disk, or fetched (and saved there) on a short-lived thread; decoded and
+//! shrunk to display size there, then shown on the UI thread. Only the cover of the song playing is kept in memory
+//! (rule B1).
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use image::imageops::FilterType;
+use mote_core::store::covers::CoverCache;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
+
+/// The covers kept on disk (3b.4), shared by every profile.
+pub fn cache() -> &'static CoverCache {
+    static CACHE: OnceLock<CoverCache> = OnceLock::new();
+    CACHE.get_or_init(CoverCache::open_default)
+}
 
 /// The size covers are kept at: the now-playing page shows them at up to 320 px.
 const SIZE: u32 = 320;
@@ -54,6 +63,28 @@ pub fn cancel() {
 }
 
 fn fetch(url: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    let bytes = match cache().get(url) {
+        Some(b) => b,
+        None => {
+            let b = download(url)?;
+            // Only pictures that decode are kept.
+            image::guess_format(&b).ok()?;
+            cache().put(url, &b);
+            b
+        }
+    };
+    let img = image::load_from_memory(&bytes).ok()?;
+    let img = img
+        .resize_to_fill(SIZE, SIZE, FilterType::Triangle)
+        .to_rgba8();
+    Some(SharedPixelBuffer::clone_from_slice(
+        img.as_raw(),
+        img.width(),
+        img.height(),
+    ))
+}
+
+fn download(url: &str) -> Option<Vec<u8>> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
@@ -66,15 +97,7 @@ fn fetch(url: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
         .ok()?
         .bytes()
         .ok()?;
-    let img = image::load_from_memory(&bytes).ok()?;
-    let img = img
-        .resize_to_fill(SIZE, SIZE, FilterType::Triangle)
-        .to_rgba8();
-    Some(SharedPixelBuffer::clone_from_slice(
-        img.as_raw(),
-        img.width(),
-        img.height(),
-    ))
+    Some(bytes.to_vec())
 }
 
 #[cfg(test)]

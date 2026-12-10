@@ -34,7 +34,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a done; 3b.1–3b.3 done (search tabs, pages, song radio, Home and Explore) |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a and 3b done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache); 3c next |
 | 4. Design | A big UI phase: a cool, polished look in the spirit of Prism and Spotify (cover rows, rich now playing, album-colour themes, motion) | ⚪ |
 | 5. Lyrics | Synced word-by-word lyrics | ⚪ |
 | 6. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
@@ -233,6 +233,17 @@ Phase 3 is split in parts: **3a** profiles, library and audio quality (done); **
 cache); **3c** autoplay (similar songs when the queue ends); **3d** bringing your music from other apps (playlist links and
 export files, with a review of the matches); **3e** optional sign-in, last. Signed-out comes first so nothing
 needs an account.
+
+**What was done (3b.4, 2026-12-10)**
+- **Cover cache:** covers are saved on disk (`<data folder>/covers`, shared by all profiles) the first time and
+  read from there after. The folder has a 200 MB cap: when it's full, the covers used longest ago go first, down
+  to 90% so it isn't trimmed on every new cover. Settings shows the space used and has "Clear saved covers".
+- **Planned vs. done:** as planned. **Why it matters later:** Phase 4 (Design) shows covers everywhere (shelves,
+  results, pages); with the cache they're downloaded once instead of on every visit.
+- **Learned:** the first test caught the folder's size being counted twice the first time a cover was saved;
+  fixed before it reached the app.
+- **Checked in the app:** a cover saved (28 KB); skipping away and back read it from disk (no new file, its
+  "last used" time moved); Settings showed 47 KB of 200 MB after two songs.
 
 **What was done (3b.3, 2026-12-10)**
 - **Home and Explore:** buttons in the header, and Mote now opens on Home. Signed out, Home is YouTube Music's

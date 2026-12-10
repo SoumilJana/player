@@ -511,6 +511,7 @@ export component MainWindow inherits Window {
     callback set-quality(int);
     callback clear-history();
     callback compact-library();
+    callback clear-covers();
 
     callback choose-profile(int);
     callback create-profile(string, int);
@@ -1009,6 +1010,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             Chip { text: "Free unused space"; clicked => { root.compact-library(); } }
+                            Chip { text: "Clear saved covers"; clicked => { root.clear-covers(); } }
                         }
                     }
                 }

@@ -6,8 +6,10 @@
 //! <data dir>/profiles.json          the profiles and which was used last
 //! <data dir>/profiles/<id>/library.db   likes, playlists, plays (SQLite)
 //! <data dir>/profiles/<id>/settings.json
+//! <data dir>/covers/                 cover art, shared by all profiles, capped (covers.rs)
 //! ```
 
+pub mod covers;
 pub mod library;
 pub mod profiles;
 pub mod settings;

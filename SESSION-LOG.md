@@ -71,6 +71,13 @@ Format: date · what was done · decisions made · what's left open.
     on the right again, not a Mote bug.
   - *Left:* shelves are plain lists; cover rows wait for the cover cache (3b.4). "Song mixes" play as songs, not
     as radios.
+- **3b.4 (done):**
+  - *Planned:* a cover cache on disk with a 200 MB cap, oldest first, shown on the Storage page.
+  - *Done:* as planned (`store/covers.rs`). "Oldest" means used longest ago: a read touches the file's time.
+    Shared by all profiles (covers are public pictures). Trims to 90% of the cap. "Clear saved covers" in Settings.
+  - *Learned:* a unit test caught the size being counted twice on the first save; fixed.
+  - *Checked:* a cover was saved, then read back from disk on return (no new file, time touched); Settings showed
+    47 KB of 200 MB.
 - **New Phase 4: Design (the user, 2026-12-10).**
   - *Asked:* when does UI design happen? It was spread out: a little with covers (3b.4) and colours and themes in
     Phase 4 "Lyrics & look".
@@ -95,7 +102,7 @@ Format: date · what was done · decisions made · what's left open.
 - [x] 3b.1: search tabs, album, playlist and artist pages, Back.
 - [x] 3b.2: song radio; long playlists load whole (playlist pages came with 3b.1).
 - [x] 3b.3: Home and Explore (and moods, genres, charts).
-- [ ] 3b.4: a capped cover cache (rows of covers and the whole look: Phase 4, Design).
+- [x] 3b.4: a capped cover cache (rows of covers and the whole look: Phase 4, Design).
 - [ ] Greyed-out album tracks: swap in playable copies, as Prism does (later).
 - [ ] Save a YouTube playlist to the library (moved to 3d, with imports); top up a radio past ~50 songs (with 3c).
 - [ ] 3c: autoplay (moved from Phase 6, 2026-12-10).

@@ -207,6 +207,12 @@ fn wire(app: &Rc<App>) {
             show_settings(app);
         })
     });
+    w.on_clear_covers(|| {
+        with_app(|app| {
+            crate::covers::cache().clear();
+            show_settings(app);
+        })
+    });
     w.on_compact_library(|| {
         with_app(|app| {
             with_library(app, |lib| lib.compact());
@@ -573,6 +579,14 @@ pub fn show_settings(app: &Rc<App>) {
         }
         None => format!("No profile open. Data is kept in {folder}."),
     };
+    let covers = crate::covers::cache();
+    let text = format!(
+        "{text}
+
+Covers saved on this computer: {} of {} at most (the ones used longest ago go first).",
+        size(covers.size()),
+        size(covers.cap())
+    );
     w.set_storage_text(text.into());
 }
 
