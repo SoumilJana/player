@@ -126,18 +126,18 @@ Workspace layout (new repository, `SoumilJana/<app-name>`):
 | Home, Explore, charts, moods | `ui/screens/HomeScreen.kt`, `ExploreScreen.kt` | 3 |
 | Album, artist, playlist, podcast pages | `ui/screens/{Collection,Artist,Podcasts}Screen.kt` | 3 |
 | Sign-in, library sync, likes, playlist edits | `data/LibraryRepository.kt`, `ui/screens/LoginScreen.kt` | 3 |
-| Synced lyrics (all sources), word-by-word, romanization, translation | `data/lyrics/*`, `ui/player/PlayerLyrics.kt` | 4 |
-| Themes from album colour, Looks | `ui/theme/*`, `data/looks/*` | 4 |
-| EQ, normalize, AutoEq, speed/pitch | `playback/*Processor.kt`, `data/HeadphoneEq.kt` | 5 |
-| Crossfade, DJ mode | `playback/Mix.kt`, `DjMode.kt`, `DjSequencer.kt` | 5 |
-| Radio, autoplay, Daily Mixes, Release Radar | `data/foryou/*` | 6 |
-| History, Replay, Rewind, milestones | `data/{Replay*,Rewind*,Milestones}.kt` | 6 |
-| Import: Spotify, Apple files, Last.fm, Takeout | `data/imports/*`, `data/spotify/*` | 6 |
-| Backup/restore | `data/Backup.kt` | 6 |
-| Downloads/offline, local music files | `download/*`, `data/local/*` | 7 |
-| Media keys, tray, OS now-playing | (desktop only) | 2 (basic) / 8 |
-| Discord status, Last.fm scrobble | `playback/DiscordPresence.kt`, `data/lastfm/LastFm.kt` | 8 |
-| Cast / UPnP / browser remote / Listen Together | `connect/*`, `playback/together/*` | 9 (only if it stays light) |
+| Synced lyrics (all sources), word-by-word, romanization, translation | `data/lyrics/*`, `ui/player/PlayerLyrics.kt` | 5 |
+| Design: themes from album colour, Looks, now playing, cover rows | `ui/theme/*`, `data/looks/*`, `ui/screens/*` | 4 |
+| EQ, normalize, AutoEq, speed/pitch | `playback/*Processor.kt`, `data/HeadphoneEq.kt` | 6 |
+| Crossfade, DJ mode | `playback/Mix.kt`, `DjMode.kt`, `DjSequencer.kt` | 6 |
+| Radio, autoplay (3); Daily Mixes, Release Radar (7) | `data/foryou/*` | 3 / 7 |
+| History, Replay, Rewind, milestones | `data/{Replay*,Rewind*,Milestones}.kt` | 7 |
+| Import: playlists from Spotify, Apple (3); Last.fm, Takeout history (7) | `data/imports/*`, `data/spotify/*` | 3 / 7 |
+| Backup/restore | `data/Backup.kt` | 7 |
+| Downloads/offline, local music files | `download/*`, `data/local/*` | 8 |
+| Media keys, tray, OS now-playing | (desktop only) | 2 (basic) / 9 |
+| Discord status, Last.fm scrobble | `playback/DiscordPresence.kt`, `data/lastfm/LastFm.kt` | 9 |
+| Cast / UPnP / browser remote / Listen Together | `connect/*`, `playback/together/*` | 10 (only if it stays light) |
 | Sing (vocal removal), song recognition | `playback/sing/*`, `data/recognize/*` | 10 (optional, off by default) |
 | Lock screen, Android Auto, widgets, TV | n/a | Not planned |
 
@@ -151,13 +151,17 @@ Each phase ends with a build that runs, plus a RULES checklist pass.
 | **1. Audio core** | Play a local file and a direct URL: Symphonia → cpal, seek, pause, volume, gapless; idle measurements | Plays for 1 hour minimized within B1 targets |
 | **2. MVP** | Search (ytmapi-rs) → stream (Prism resolver port) → play; queue; mini player + now playing; media keys; tray | **First usable app:** search a song and play it, controlled from the keyboard's media keys |
 | **3. Browse & library** | Local profile (on this computer only, no password); library DB (likes, playlists, history) with a size cap; Home, Explore, album/artist/playlist pages, radio, search tabs; autoplay; audio quality Auto/High/Normal/Low; **easy switching**: paste a YouTube Music, Spotify or Apple Music playlist link, export files, matching with review; optional YouTube Music sign-in last | You switch from another app in a few minutes: your playlists and likes come over and play, and Home → album → play works signed out |
-| **4. Lyrics & look** | Lyrics from all sources, synced and word-by-word; colours from the album art; themes | Lyrics follow the song within ±100 ms |
-| **5. Sound** | EQ, normalize, AutoEq, speed/pitch, crossfade, DJ mode | DSP chain costs < 0.5% CPU |
-| **6. Smart** | Mixes, Smart Shuffle, Replay/Rewind, Last.fm history import, backup (playlist imports and autoplay moved to Phase 3) | Mixes come from your own history |
-| **7. Offline** | Downloads, local music folders | Plays offline |
-| **8. Integrations** | Discord, Last.fm scrobbling, polish of OS integration | |
-| **9. Connect** | Cast/UPnP/remote/Together, only if each passes B1 | |
-| **10. Extras** | Sing, recognition (opt-in) | |
+| **4. Design** | A major UI phase of its own, once the basics work: the app made to look and feel great, in the spirit of Prism and Spotify, taking the best ideas from many players. A design system (type, spacing, icons, motion); shelves as rows of covers; a rich now-playing screen; colours from the album art, themes and Looks; mini player; transitions and small animations (only while the window is shown, rule B1) | It looks and feels as good as Prism and Spotify, and still meets B1 |
+| **5. Lyrics** | Lyrics from all sources, synced and word-by-word, romanization, translation | Lyrics follow the song within ±100 ms |
+| **6. Sound** | EQ, normalize, AutoEq, speed/pitch, crossfade, DJ mode | DSP chain costs < 0.5% CPU |
+| **7. Smart** | Mixes, Smart Shuffle, Replay/Rewind, Last.fm history import, backup (playlist imports and autoplay moved to Phase 3) | Mixes come from your own history |
+| **8. Offline** | Downloads, local music folders | Plays offline |
+| **9. Integrations** | Discord, Last.fm scrobbling, polish of OS integration | |
+| **10. Connect** | Cast/UPnP/remote/Together, only if each passes B1 | |
+| **11. Extras** | Sing, recognition (opt-in) | |
+
+_Phase 4 (Design) added 2026-12-10 at the user's request: one big design phase after the basics, instead of
+restyling a little in each phase. Until then screens stay plain and working; the later phases were renumbered (+1)._
 
 ## 7. Risks
 

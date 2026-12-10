@@ -8,7 +8,7 @@ way: you can leave it playing while you game, edit video or compile, and barely 
 > music app, but it is **not made or supported by him**. Please report bugs in **this repository's Issues**, never in Prism's.
 > It is not affiliated with Google, YouTube, Spotify or Apple.
 
-**Status:** early development, Phase 3 of 10. It searches YouTube Music and plays songs with a queue, media keys
+**Status:** early development, Phase 3 of 11. It searches YouTube Music and plays songs with a queue, media keys
 and a tray icon, and keeps a local profile with your likes, playlists and plays. No sign-in, imports or lyrics yet.
 
 **Name:** Mote, said the British way (rhymes with "boat"): a speck of dust drifting in a sunbeam.
@@ -35,13 +35,14 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
 | 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a done; 3b.1–3b.3 done (search tabs, pages, song radio, Home and Explore) |
-| 4. Lyrics & look | Synced word-by-word lyrics, colours from album art | ⚪ |
-| 5. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
-| 6. Smart | Mixes, radio, Replay/Rewind, imports, backup | ⚪ |
-| 7. Offline | Downloads, local music folders | ⚪ |
-| 8. Integrations | Discord, Last.fm, OS polish | ⚪ |
-| 9. Connect | Cast, UPnP, remote, Listen Together | ⚪ |
-| 10. Extras | Sing (vocal removal), song recognition | ⚪ |
+| 4. Design | A big UI phase: a cool, polished look in the spirit of Prism and Spotify (cover rows, rich now playing, album-colour themes, motion) | ⚪ |
+| 5. Lyrics | Synced word-by-word lyrics | ⚪ |
+| 6. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
+| 7. Smart | Mixes, Replay/Rewind, history imports, backup | ⚪ |
+| 8. Offline | Downloads, local music folders | ⚪ |
+| 9. Integrations | Discord, Last.fm, OS polish | ⚪ |
+| 10. Connect | Cast, UPnP, remote, Listen Together | ⚪ |
+| 11. Extras | Sing (vocal removal), song recognition | ⚪ |
 
 ---
 
@@ -241,7 +242,7 @@ needs an account.
 - **How:** one general "page of shelves" call in the core, shown in 3b.1's page view. The new pieces are grids of
   buttons (moods, genres) and the "more" parts of Home.
 - **Planned vs. done:** done as planned. **Not as nice as Prism yet:** shelves are lists, not rows of covers.
-  Covers come with the cover cache (3b.4); turning shelves into rows of cover cards is a look change for after it.
+  Covers come with the cover cache (3b.4); rows of cover cards and the rest of the look belong to Phase 4 (Design).
 - **Checked in the app:** Home on start; Explore → Moods & genres → Chill → Coffee Shop Blend (97 songs) → Back ×3;
   Charts.
 

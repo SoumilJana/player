@@ -71,6 +71,16 @@ Format: date · what was done · decisions made · what's left open.
     on the right again, not a Mote bug.
   - *Left:* shelves are plain lists; cover rows wait for the cover cache (3b.4). "Song mixes" play as songs, not
     as radios.
+- **New Phase 4: Design (the user, 2026-12-10).**
+  - *Asked:* when does UI design happen? It was spread out: a little with covers (3b.4) and colours and themes in
+    Phase 4 "Lyrics & look".
+  - *Decided:* a whole separate design phase once the basics are done (after Phase 3). It's a major UI effort to
+    make Mote look cool and polished like Prism and Spotify, borrowing the best features from many apps. Lyrics
+    became Phase 5, and every later phase moved up one (11 phases now).
+  - *Why:* one deliberate design pass over finished screens beats restyling a bit in every phase. Until then,
+    screens stay plain and working.
+  - *Constraint carried in:* motion and animation only while the window is shown (rule B1); the phase is done
+    only if Mote still meets B1.
 - Measured (release): playing minimized 0.056–0.070% CPU in quiet samples, 58–60 MB; startup 0.06–0.83 s; 21.9 MB.
   README Phase 3 entry with the "Compared with Phase 2" table.
 
@@ -85,12 +95,13 @@ Format: date · what was done · decisions made · what's left open.
 - [x] 3b.1: search tabs, album, playlist and artist pages, Back.
 - [x] 3b.2: song radio; long playlists load whole (playlist pages came with 3b.1).
 - [x] 3b.3: Home and Explore (and moods, genres, charts).
-- [ ] 3b.4: a capped cover cache; then shelves as rows of covers.
+- [ ] 3b.4: a capped cover cache (rows of covers and the whole look: Phase 4, Design).
 - [ ] Greyed-out album tracks: swap in playable copies, as Prism does (later).
 - [ ] Save a YouTube playlist to the library (moved to 3d, with imports); top up a radio past ~50 songs (with 3c).
 - [ ] 3c: autoplay (moved from Phase 6, 2026-12-10).
 - [ ] 3d: playlist links (YouTube Music, Spotify, Apple), export files, matcher and review, "Bring your music".
 - [ ] 3e: optional YouTube Music and Spotify sign-in.
+- [ ] Phase 4, Design: after Phase 3 (added 2026-12-10).
 - [ ] Check the Normal fix in the app (it shows ~70 kbps).
 - [ ] A 45-minute minimized run after the next big upgrade.
 - [ ] Installers with the Mote name and icon (Phase 0); macOS menu-bar icon as a template image.
