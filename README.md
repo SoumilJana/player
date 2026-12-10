@@ -34,7 +34,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a done; 3b.1–3b.2 done (search tabs, pages, song radio) |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a done; 3b.1–3b.3 done (search tabs, pages, song radio, Home and Explore) |
 | 4. Lyrics & look | Synced word-by-word lyrics, colours from album art | ⚪ |
 | 5. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
 | 6. Smart | Mixes, radio, Replay/Rewind, imports, backup | ⚪ |
@@ -232,6 +232,18 @@ Phase 3 is split in parts: **3a** profiles, library and audio quality (done); **
 cache); **3c** autoplay (similar songs when the queue ends); **3d** bringing your music from other apps (playlist links and
 export files, with a review of the matches); **3e** optional sign-in, last. Signed-out comes first so nothing
 needs an account.
+
+**What was done (3b.3, 2026-12-10)**
+- **Home and Explore:** buttons in the header, and Mote now opens on Home. Signed out, Home is YouTube Music's
+  shelves for where you are (mostly playlists, "Song mixes", "Trending songs for you"…): four parts of it, about
+  11 shelves, in ~1.9 s. Explore has New releases, Charts, Moods & genres, Podcasts, new albums, trending songs and
+  new videos. Every mood, genre and chart opens its own page; Back goes back through them to Explore or Home.
+- **How:** one general "page of shelves" call in the core, shown in 3b.1's page view. The new pieces are grids of
+  buttons (moods, genres) and the "more" parts of Home.
+- **Planned vs. done:** done as planned. **Not as nice as Prism yet:** shelves are lists, not rows of covers.
+  Covers come with the cover cache (3b.4); turning shelves into rows of cover cards is a look change for after it.
+- **Checked in the app:** Home on start; Explore → Moods & genres → Chill → Coffee Shop Blend (97 songs) → Back ×3;
+  Charts.
 
 **What was done (3b.2, 2026-12-10)**
 - **Song radio:** "Radio" on every song (search results, pages) and "Start radio" on the now-playing page. The song

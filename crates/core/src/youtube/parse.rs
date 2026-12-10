@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use crate::music::{Artist, Card, Collection, Item, Radio, Shelf, Song, parse_clock};
+use crate::music::{Artist, Card, Collection, Item, Link, Page, Radio, Shelf, Song, parse_clock};
 
 const ALBUM: &str = "MUSIC_PAGE_TYPE_ALBUM";
 const ARTIST: &str = "MUSIC_PAGE_TYPE_ARTIST";
@@ -221,9 +221,27 @@ pub(super) fn card(r: &Value) -> Option<Item> {
     card_of(page_type(Some(nav)), card)
 }
 
+/// A button that opens another page (`musicNavigationButtonRenderer`): a mood, a genre, Charts…
+fn link(r: &Value) -> Option<Item> {
+    let title = text(r.get("buttonText"));
+    let nav = r.pointer("/clickCommand/browseEndpoint")?;
+    let id = nav.get("browseId").and_then(Value::as_str)?;
+    if title.is_empty() {
+        return None;
+    }
+    Some(Item::Link(Link {
+        title,
+        id: id.to_owned(),
+        params: nav.get("params").and_then(Value::as_str).map(str::to_owned),
+    }))
+}
+
 fn item(wrapper: &Value) -> Option<Item> {
     if let Some(r) = wrapper.get("musicResponsiveListItemRenderer") {
         return row(r);
+    }
+    if let Some(r) = wrapper.get("musicNavigationButtonRenderer") {
+        return link(r);
     }
     wrapper.get("musicTwoRowItemRenderer").and_then(card)
 }
@@ -232,6 +250,7 @@ fn item_id(item: &Item) -> &str {
     match item {
         Item::Song(s) => &s.id,
         Item::Album(c) | Item::Artist(c) | Item::Playlist(c) => &c.id,
+        Item::Link(l) => &l.id,
     }
 }
 
@@ -253,6 +272,8 @@ pub(super) fn search_results(answer: &Value) -> Vec<Item> {
 pub(super) fn shelves(page: &Value) -> Vec<Shelf> {
     let mut sections = Vec::new();
     find_all(page, "sectionListRenderer", &mut sections);
+    // The next part of a long page (Home) comes as a continuation of its section list.
+    find_all(page, "sectionListContinuation", &mut sections);
     let nodes = sections
         .iter()
         .filter_map(|s| s.get("contents").and_then(Value::as_array))
@@ -266,6 +287,11 @@ pub(super) fn shelves(page: &Value) -> Vec<Shelf> {
             )
         } else if let Some(s) = node.get("musicShelfRenderer") {
             (text(s.get("title")), s.get("contents"))
+        } else if let Some(s) = node.get("gridRenderer") {
+            (
+                text(s.pointer("/header/gridHeaderRenderer/title")),
+                s.get("items"),
+            )
         } else {
             continue;
         };
@@ -280,6 +306,25 @@ pub(super) fn shelves(page: &Value) -> Vec<Shelf> {
         }
     }
     out
+}
+
+/// A page of shelves (Home, Explore, a mood…), its title, and the token for its next part.
+pub(super) fn page(answer: &Value) -> (Page, Option<String>) {
+    let title = find(answer, "musicHeaderRenderer")
+        .map(|h| text(h.get("title")))
+        .unwrap_or_default();
+    let more = find(answer, "sectionListRenderer")
+        .or_else(|| find(answer, "sectionListContinuation"))
+        .and_then(|s| s.pointer("/continuations/0/nextContinuationData/continuation"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    (
+        Page {
+            title,
+            shelves: shelves(answer),
+        },
+        more,
+    )
 }
 
 /// An album's or a playlist's page. Album tracks come without artist, album or cover: the page's own fill them in.
@@ -621,6 +666,44 @@ mod tests {
         let (songs, more) = more_tracks(&answer);
         assert_eq!(songs.len(), 2);
         assert_eq!(more.as_deref(), Some("NEXT"));
+    }
+
+    #[test]
+    fn reads_pages_with_grids_links_and_more() {
+        let mood = json!({ "musicNavigationButtonRenderer": {
+            "buttonText": { "runs": [ run("Chill") ] },
+            "clickCommand": { "browseEndpoint": { "browseId": "FEmusic_moods_and_genres_category", "params": "P1" } },
+        } });
+        let answer = json!({
+            "header": { "musicHeaderRenderer": { "title": { "runs": [ run("Moods & genres") ] } } },
+            "contents": { "sectionListRenderer": {
+                "contents": [
+                    { "gridRenderer": {
+                        "header": { "gridHeaderRenderer": { "title": { "runs": [ run("Moods & moments") ] } } },
+                        "items": [ mood, { "musicNavigationButtonRenderer": { "buttonText": { "runs": [ run("Broken") ] } } } ] } },
+                    { "musicTastebuilderShelfRenderer": {} },
+                ],
+                "continuations": [ { "nextContinuationData": { "continuation": "NEXT" } } ],
+            } },
+        });
+        let (p, more) = page(&answer);
+        assert_eq!(p.title, "Moods & genres");
+        assert_eq!(p.shelves.len(), 1);
+        assert_eq!(p.shelves[0].title, "Moods & moments");
+        assert!(
+            matches!(&p.shelves[0].items[..], [Item::Link(l)] if l.title == "Chill" && l.params.as_deref() == Some("P1"))
+        );
+        assert_eq!(more.as_deref(), Some("NEXT"));
+        // The next part of Home.
+        let next = json!({ "continuationContents": { "sectionListContinuation": { "contents": [
+            { "musicCarouselShelfRenderer": {
+                "header": { "musicCarouselShelfBasicHeaderRenderer": { "title": { "runs": [ run("Mixed for you") ] } } },
+                "contents": [ { "musicTwoRowItemRenderer": {
+                    "title": { "runs": [ run("Chill Mix") ] },
+                    "navigationEndpoint": linked("", PLAYLIST, "VLRD1")["navigationEndpoint"].clone() } } ] } } ] } } });
+        let (p2, more2) = page(&next);
+        assert_eq!(p2.shelves[0].title, "Mixed for you");
+        assert_eq!(more2, None);
     }
 
     #[test]

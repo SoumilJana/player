@@ -30,6 +30,15 @@ pub struct Card {
     pub thumbnail: Option<String>,
 }
 
+/// A link to another page of the service: a mood, a genre, Charts, New releases…
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub title: String,
+    pub id: String,
+    /// What the page needs besides its id (a mood's page is one id with a different `params` per mood).
+    pub params: Option<String>,
+}
+
 /// One result or one entry on a page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
@@ -37,6 +46,7 @@ pub enum Item {
     Album(Card),
     Artist(Card),
     Playlist(Card),
+    Link(Link),
 }
 
 /// A titled row of items on a page ("Top songs", "Albums", "Fans might also like").
@@ -71,6 +81,13 @@ pub struct Collection {
     pub songs: Vec<Song>,
     /// Set while a long playlist has more songs to fetch (the source fetches them all before answering).
     pub more: Option<String>,
+}
+
+/// A page of shelves: Home, Explore, a mood or genre, Charts…
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    pub title: String,
+    pub shelves: Vec<Shelf>,
 }
 
 /// Songs like one song, as YouTube Music's radio for it picks them; the song itself comes first.
@@ -200,6 +217,11 @@ pub trait MusicSource: Send + Sync {
 
     /// The radio for `song_id`; with `more` (from an earlier answer), the next songs of the same radio.
     fn radio(&self, _song_id: &str, _more: Option<&str>) -> Result<Radio, SourceError> {
+        Err(SourceError::Service("not offered by this source".into()))
+    }
+
+    /// A page of shelves. Home is `"FEmusic_home"`, Explore `"FEmusic_explore"`; links carry their own.
+    fn page(&self, _id: &str, _params: Option<&str>) -> Result<Page, SourceError> {
         Err(SourceError::Service("not offered by this source".into()))
     }
 

@@ -23,7 +23,18 @@ static OPENING: AtomicU64 = AtomicU64::new(0);
 pub enum View {
     Collection(String),
     Artist(String),
+    /// A page of shelves: Home, Explore, a mood or genre… The title shows until the page brings its own.
+    Shelves {
+        id: String,
+        params: Option<String>,
+        title: String,
+    },
 }
+
+/// Home, as the service names it.
+pub const HOME: &str = "FEmusic_home";
+/// Explore: new releases, charts, moods and genres.
+pub const EXPLORE: &str = "FEmusic_explore";
 
 /// One line of the page shown.
 pub enum Entry {
@@ -50,17 +61,25 @@ fn label(item: &Item) -> &'static str {
         Item::Album(_) => "Album",
         Item::Artist(_) => "Artist",
         Item::Playlist(_) => "Playlist",
+        Item::Link(_) => "",
     }
 }
 
 fn card_of(item: &Item) -> Option<&Card> {
     match item {
         Item::Album(c) | Item::Artist(c) | Item::Playlist(c) => Some(c),
-        Item::Song(_) => None,
+        Item::Song(_) | Item::Link(_) => None,
     }
 }
 
 pub fn card_row(item: &Item) -> CardRow {
+    if let Item::Link(l) = item {
+        return CardRow {
+            title: l.title.as_str().into(),
+            subtitle: "".into(),
+            label: "".into(),
+        };
+    }
     let c = card_of(item);
     CardRow {
         title: c.map(|c| c.title.as_str()).unwrap_or_default().into(),
@@ -99,6 +118,8 @@ pub fn wire(app: &Rc<App>) {
             }
         })
     });
+    w.on_open_home(|| with_app(|app| open_top(app, HOME, "Home")));
+    w.on_open_explore(|| with_app(|app| open_top(app, EXPLORE, "Explore")));
     w.on_go_back(|| {
         with_app(|app| {
             let back = app.history.borrow_mut().pop();
@@ -198,8 +219,29 @@ fn open_item(app: &Rc<App>, item: &Item) {
     match item {
         Item::Album(c) | Item::Playlist(c) => open(app, View::Collection(c.id.clone())),
         Item::Artist(c) => open(app, View::Artist(c.id.clone())),
+        Item::Link(l) => open(
+            app,
+            View::Shelves {
+                id: l.id.clone(),
+                params: l.params.clone(),
+                title: l.title.clone(),
+            },
+        ),
         Item::Song(_) => {}
     }
+}
+
+/// Opens Home or Explore from the header: the history starts afresh there.
+pub fn open_top(app: &Rc<App>, id: &str, title: &str) {
+    app.history.borrow_mut().clear();
+    open(
+        app,
+        View::Shelves {
+            id: id.to_owned(),
+            params: None,
+            title: title.to_owned(),
+        },
+    );
 }
 
 /// Fetches and shows a page.
@@ -209,7 +251,11 @@ pub fn open(app: &Rc<App>, view: View) {
     let w = &app.window;
     w.set_page(PAGE);
     w.set_detail_loading(true);
-    w.set_detail_title("".into());
+    w.set_detail_title(match &view {
+        View::Shelves { title, .. } => title.as_str().into(),
+        _ => "".into(),
+    });
+    w.set_detail_top(matches!(&view, View::Shelves { id, .. } if id == HOME || id == EXPLORE));
     w.set_detail_line("Loading…".into());
     w.set_detail_about("".into());
     w.set_detail_playable(false);
@@ -259,25 +305,46 @@ fn fetch(source: &dyn mote_core::music::MusicSource, view: &View) -> Result<Page
         }
         View::Artist(id) => {
             let a = source.artist(id)?;
-            let mut entries = Vec::new();
-            for (n, shelf) in a.shelves.into_iter().enumerate() {
-                entries.push(Entry::Heading(shelf.title));
-                for item in shelf.items {
-                    entries.push(match item {
-                        Item::Song(s) => Entry::Song(s, n),
-                        other => Entry::Card(other),
-                    });
-                }
-            }
             Ok(Page {
                 title: a.name,
                 line: a.audience,
                 about: a.description,
                 playable: false,
-                entries,
+                entries: entries_of(a.shelves),
+            })
+        }
+        View::Shelves { id, params, title } => {
+            let p = source.page(id, params.as_deref())?;
+            Ok(Page {
+                title: if p.title.is_empty() {
+                    title.clone()
+                } else {
+                    p.title
+                },
+                line: String::new(),
+                about: String::new(),
+                playable: false,
+                entries: entries_of(p.shelves),
             })
         }
     }
+}
+
+/// Shelves as one list: a heading (when the shelf has a title), then its songs and cards.
+fn entries_of(shelves: Vec<mote_core::music::Shelf>) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    for (n, shelf) in shelves.into_iter().enumerate() {
+        if !shelf.title.is_empty() {
+            entries.push(Entry::Heading(shelf.title));
+        }
+        for item in shelf.items {
+            entries.push(match item {
+                Item::Song(s) => Entry::Song(s, n),
+                other => Entry::Card(other),
+            });
+        }
+    }
+    entries
 }
 
 fn show(app: &Rc<App>, page: Result<Page, SourceError>) {

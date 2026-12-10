@@ -190,6 +190,9 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Ok(query) = std::env::var("MOTE_AUTOPLAY") {
         AUTOPLAY.store(true, Ordering::Relaxed);
         search(query);
+    } else {
+        // The app opens on Home, like YouTube Music.
+        browse::open_top(&app, browse::HOME, "Home");
     }
 
     // Closing the window hides it to the tray; only Quit (tray menu) ends the app.

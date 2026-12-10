@@ -12,6 +12,7 @@ fn name(item: &Item) -> String {
         Item::Album(c) => format!("album {} · {} [{}]", c.title, c.subtitle, c.id),
         Item::Artist(c) => format!("artist {} · {} [{}]", c.title, c.subtitle, c.id),
         Item::Playlist(c) => format!("list  {} · {} [{}]", c.title, c.subtitle, c.id),
+        Item::Link(l) => format!("link  {} [{} {:?}]", l.title, l.id, l.params),
     }
 }
 
@@ -94,6 +95,26 @@ fn main() {
             let t = Instant::now();
             let r2 = yt.radio(&id, Some(&more)).expect("more radio");
             println!("  then {} more in {:?}", r2.songs.len(), t.elapsed());
+        }
+    }
+    if let Ok(id) = std::env::var("PAGE_ID") {
+        let params = std::env::var("PAGE_PARAMS").ok();
+        let t = Instant::now();
+        let p = yt.page(&id, params.as_deref()).expect("page");
+        println!(
+            "
+Page “{}”: {} shelves in {:?}",
+            p.title,
+            p.shelves.len(),
+            t.elapsed()
+        );
+        for s in &p.shelves {
+            println!(
+                "  [{}] {} items, first: {}",
+                s.title,
+                s.items.len(),
+                name(&s.items[0])
+            );
         }
     }
     if let Ok(id) = std::env::var("BROWSE_ID") {

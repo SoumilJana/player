@@ -13,7 +13,8 @@ use std::sync::Mutex;
 use serde_json::json;
 
 use crate::music::{
-    Artist, Collection, Item, MusicSource, Quality, Radio, SearchKind, Song, SourceError, Stream,
+    Artist, Collection, Item, MusicSource, Page, Quality, Radio, SearchKind, Song, SourceError,
+    Stream,
 };
 
 pub use player::{AudioChoice, pick_audio};
@@ -43,6 +44,9 @@ impl YouTubeMusic {
 
 /// At most this many parts of 100 songs are fetched for one playlist (5,000 songs).
 const MAX_PARTS: u32 = 50;
+
+/// At most this many parts of a page of shelves (Home) are fetched.
+const PAGE_PARTS: u32 = 4;
 
 /// The `params` YouTube Music's web app sends for each search tab (as in Prism's `SearchFilter`).
 fn search_params(kind: SearchKind) -> &'static str {
@@ -105,6 +109,31 @@ impl MusicSource for YouTubeMusic {
             parts += 1;
         }
         Ok(c)
+    }
+
+    fn page(&self, id: &str, params: Option<&str>) -> Result<Page, SourceError> {
+        let mut body = json!({ "browseId": id });
+        if let Some(p) = params {
+            body["params"] = p.into();
+        }
+        let (mut page, mut more) = parse::page(&self.api.post("browse", body)?);
+        // Home comes in parts, a few shelves each: a few parts make a page worth scrolling.
+        let mut parts = 1;
+        while let Some(token) = more.take()
+            && parts < PAGE_PARTS
+        {
+            let Ok(answer) = self.api.post("browse", json!({ "continuation": token })) else {
+                break;
+            };
+            let (next, after) = parse::page(&answer);
+            if next.shelves.is_empty() {
+                break;
+            }
+            page.shelves.extend(next.shelves);
+            more = after;
+            parts += 1;
+        }
+        Ok(page)
     }
 
     fn radio(&self, song_id: &str, more: Option<&str>) -> Result<Radio, SourceError> {
