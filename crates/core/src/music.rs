@@ -225,6 +225,11 @@ pub trait MusicSource: Send + Sync {
         Err(SourceError::Service("not offered by this source".into()))
     }
 
+    /// The songs with these ids, with their details, in the same order; ids it doesn't know are left out.
+    fn songs(&self, _ids: &[String]) -> Result<Vec<Song>, SourceError> {
+        Err(SourceError::Service("not offered by this source".into()))
+    }
+
     /// An artist's page.
     fn artist(&self, _id: &str) -> Result<Artist, SourceError> {
         Err(SourceError::Service("not offered by this source".into()))

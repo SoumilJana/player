@@ -1,28 +1,47 @@
-//! "Bring your music" (Phase 3d): a pasted playlist link is read, its songs found on YouTube Music, the doubtful ones
-//! shown to check, and the lot saved as a playlist in the library.
+//! "Bring your music" (Phase 3d): a pasted playlist link, or export files from another app, are read; the lists
+//! wanted are chosen; their songs found on YouTube Music; the doubtful ones shown to check; and the lot saved, each
+//! list as a playlist in the library, liked songs into Liked songs.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mote_core::import::links::{self, Link, Playlist};
 use mote_core::import::matcher::{Status, Track};
-use mote_core::import::{Outcome, find_all};
-use mote_core::music::Song;
+use mote_core::import::{Outcome, files, find_all};
+use mote_core::music::{MusicSource, Song};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::library::{show_library, with_library};
-use crate::{App, ImportRow, clock, with_app};
+use crate::library::{refresh_likes, show_library, with_library};
+use crate::{App, ImportList, ImportRow, clock, with_app};
 
 /// The page's number in the window.
 pub const PAGE: i32 = 6;
 
+// What the page shows (`import-state`).
+const WAITING: i32 = 0;
+const READING: i32 = 1;
+const FINDING: i32 = 2;
+const READY: i32 = 3;
+const SAVED: i32 = 4;
+const CHOOSING: i32 = 5;
+
 /// Bumped for each import, so an older one's answers are dropped.
 static RUN: AtomicU64 = AtomicU64::new(0);
 
+/// A list being brought over, without its songs.
+struct List {
+    title: String,
+    from: links::Service,
+    liked: bool,
+}
+
 /// An import that has been matched: what the listener is checking.
 pub struct Import {
-    playlist: Playlist,
+    lists: Vec<List>,
+    /// For each track, its list.
+    list_of: Vec<usize>,
     outcome: Outcome,
     /// For each track, which of its choices goes in (`None`: left out).
     picked: Vec<Option<usize>>,
@@ -31,12 +50,22 @@ pub struct Import {
 }
 
 impl Import {
-    fn songs(&self) -> Vec<Song> {
-        self.outcome
-            .matches
-            .iter()
-            .zip(&self.picked)
-            .filter_map(|(m, p)| p.and_then(|i| m.choices.get(i).cloned()))
+    /// The songs going into list `l`, in its order, each once.
+    fn songs_of(&self, l: usize) -> Vec<Song> {
+        let mut seen = std::collections::HashSet::new();
+        (0..self.outcome.tracks.len())
+            .filter(|&i| self.list_of[i] == l)
+            .filter_map(|i| {
+                let p = self.picked[i]?;
+                self.outcome.matches[i].choices.get(p).cloned()
+            })
+            .filter(|s| seen.insert(s.id.clone()))
+            .collect()
+    }
+
+    fn all_songs(&self) -> Vec<Song> {
+        (0..self.lists.len())
+            .flat_map(|l| self.songs_of(l))
             .collect()
     }
 }
@@ -44,7 +73,35 @@ impl Import {
 pub fn wire(app: &Rc<App>) {
     let w = &app.window;
     w.set_import_rows(ModelRc::from(Rc::clone(&app.import_model)));
+    w.set_import_lists(ModelRc::from(Rc::clone(&app.import_lists_model)));
     w.on_import_start(|text| with_app(|app| start(app, &text)));
+    w.on_import_files(|| {
+        // The system's own file picker; it runs its own loop until a choice is made.
+        let picked = rfd::FileDialog::new()
+            .set_title("Export files from another app")
+            .add_filter("Export files", &["zip", "json", "csv", "xml", "txt"])
+            .pick_files();
+        if let Some(paths) = picked {
+            with_app(|app| read_files(app, paths));
+        }
+    });
+    w.on_import_folder(|| {
+        let picked = rfd::FileDialog::new()
+            .set_title("An unzipped export (Takeout, Spotify data)")
+            .pick_folder();
+        if let Some(path) = picked {
+            with_app(|app| read_files(app, vec![path]));
+        }
+    });
+    w.on_import_toggle(|i| {
+        with_app(|app| {
+            if let Some(f) = app.import_found.borrow_mut().get_mut(i as usize) {
+                f.1 = !f.1;
+            }
+            show_found(app);
+        })
+    });
+    w.on_import_bring(|| with_app(bring_chosen));
     w.on_import_show(|filter| {
         with_app(|app| {
             app.window.set_import_filter(filter);
@@ -68,7 +125,7 @@ pub fn wire(app: &Rc<App>) {
                 .import
                 .borrow()
                 .as_ref()
-                .map(Import::songs)
+                .map(Import::all_songs)
                 .unwrap_or_default();
             if !songs.is_empty() {
                 app.session.play(songs, 0);
@@ -93,34 +150,16 @@ fn set_status(app: &App, state: i32, text: impl Into<SharedString>) {
     app.window.set_import_status(text.into());
 }
 
-/// Reads the link, then finds its songs, on a thread of its own.
-fn start(app: &Rc<App>, text: &str) {
-    let Some(link) = links::recognise(text) else {
-        set_status(
-            app,
-            0,
-            "That isn't a link Mote can read. Paste a playlist or album link from YouTube Music, Spotify or Apple Music.",
-        );
-        return;
-    };
-    let run = RUN.fetch_add(1, Ordering::Relaxed) + 1;
+/// A new import: whatever the last one was doing is dropped.
+fn begin(app: &Rc<App>) -> u64 {
     *app.import.borrow_mut() = None;
+    app.import_found.borrow_mut().clear();
     app.import_model.set_vec(Vec::new());
-    set_status(
-        app,
-        1,
-        format!("Reading the {} link…", link.service().name()),
-    );
-    let source = Arc::clone(&app.source);
-    let spawned = std::thread::Builder::new()
-        .name("import".into())
-        .spawn(move || bring(run, &link, source));
-    if let Err(e) = spawned {
-        set_status(app, 0, e.to_string());
-    }
+    app.import_lists_model.set_vec(Vec::new());
+    RUN.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// On the import thread: updates go back to the window only while this is still the latest import.
+/// On another thread: updates go back to the window only while this is still the latest import.
 fn on_ui(run: u64, f: impl FnOnce(&Rc<App>) + Send + 'static) {
     let _ = slint::invoke_from_event_loop(move || {
         if RUN.load(Ordering::Relaxed) == run {
@@ -129,28 +168,145 @@ fn on_ui(run: u64, f: impl FnOnce(&Rc<App>) + Send + 'static) {
     });
 }
 
-fn bring(run: u64, link: &Link, source: Arc<dyn mote_core::music::MusicSource>) {
-    let mut playlist = match links::read(link, source.as_ref()) {
-        Ok(p) => p,
+fn spawn(app: &Rc<App>, f: impl FnOnce() + Send + 'static) {
+    if let Err(e) = std::thread::Builder::new().name("import".into()).spawn(f) {
+        set_status(app, WAITING, e.to_string());
+    }
+}
+
+/// Reads the link, then finds its songs.
+fn start(app: &Rc<App>, text: &str) {
+    let Some(link) = links::recognise(text) else {
+        set_status(
+            app,
+            WAITING,
+            "That isn't a link Mote can read. Paste a playlist or album link from YouTube Music, Spotify or Apple Music.",
+        );
+        return;
+    };
+    let run = begin(app);
+    set_status(
+        app,
+        READING,
+        format!("Reading the {} link…", link.service().name()),
+    );
+    let source = Arc::clone(&app.source);
+    spawn(app, move || read_link(run, &link, source));
+}
+
+fn read_link(run: u64, link: &Link, source: Arc<dyn MusicSource>) {
+    match links::read(link, source.as_ref()) {
+        Ok(p) => find(run, vec![p], source),
         Err(e) => {
             let text = format!("Couldn't read it: {e}");
-            on_ui(run, move |app| set_status(app, 0, text));
-            return;
+            on_ui(run, move |app| set_status(app, WAITING, text));
         }
-    };
-    let tracks = std::mem::take(&mut playlist.tracks);
+    }
+}
+
+/// Reads export files (a zip can be large: off the UI thread), then offers their lists to choose from.
+fn read_files(app: &Rc<App>, paths: Vec<PathBuf>) {
+    let run = begin(app);
+    set_status(app, READING, "Reading the files…");
+    spawn(app, move || {
+        let found = files::read_paths(&paths);
+        on_ui(run, move |app| {
+            if found.playlists.is_empty() {
+                let mut text = "No playlists or liked songs were found in that. Mote reads Spotify's data download, Google Takeout's YouTube Music playlists, Apple Music's Library.xml or an exported playlist, and CSV files with title and artist columns.".to_owned();
+                if !found.skipped.is_empty() {
+                    text.push_str(&format!(" Passed over: {}.", shorten(&found.skipped)));
+                }
+                set_status(app, WAITING, text);
+                return;
+            }
+            let lists = found.playlists.len();
+            let songs: usize = found.playlists.iter().map(|p| p.tracks.len()).sum();
+            let mut text = format!(
+                "Found {lists} list{} with {songs} songs. Untick any you don't want, then bring them over.",
+                if lists == 1 { "" } else { "s" }
+            );
+            if !found.skipped.is_empty() {
+                text.push_str(&format!(" Passed over: {}.", shorten(&found.skipped)));
+            }
+            *app.import_found.borrow_mut() =
+                found.playlists.into_iter().map(|p| (p, true)).collect();
+            set_status(app, CHOOSING, text);
+            show_found(app);
+        });
+    });
+}
+
+/// A few names, then how many more.
+fn shorten(names: &[String]) -> String {
+    let mut s = names.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
+    if names.len() > 4 {
+        s.push_str(&format!(" and {} more", names.len() - 4));
+    }
+    s
+}
+
+fn show_found(app: &Rc<App>) {
+    let found = app.import_found.borrow();
+    let rows: Vec<ImportList> = found
+        .iter()
+        .map(|(p, chosen)| ImportList {
+            name: p.title.as_str().into(),
+            detail: format!(
+                "{} songs · {}{}",
+                p.tracks.len(),
+                p.from.name(),
+                if p.liked { " · into Liked songs" } else { "" }
+            )
+            .into(),
+            chosen: *chosen,
+        })
+        .collect();
+    let chosen = found.iter().filter(|(_, c)| *c).count();
+    drop(found);
+    app.import_lists_model.set_vec(rows);
+    app.window.set_import_going(chosen as i32);
+}
+
+fn bring_chosen(app: &Rc<App>) {
+    let chosen: Vec<Playlist> = app
+        .import_found
+        .borrow()
+        .iter()
+        .filter(|(_, c)| *c)
+        .map(|(p, _)| p.clone())
+        .collect();
+    if chosen.is_empty() {
+        return;
+    }
+    let run = RUN.fetch_add(1, Ordering::Relaxed) + 1;
+    app.import_lists_model.set_vec(Vec::new());
+    set_status(app, FINDING, "Finding songs on YouTube Music…");
+    let source = Arc::clone(&app.source);
+    spawn(app, move || find(run, chosen, source));
+}
+
+/// Finds the songs of `lists` (on the import thread).
+fn find(run: u64, mut lists: Vec<Playlist>, source: Arc<dyn MusicSource>) {
+    let mut tracks: Vec<Track> = Vec::new();
+    let mut list_of = Vec::new();
+    for (l, p) in lists.iter_mut().enumerate() {
+        list_of.extend(std::iter::repeat_n(l, p.tracks.len()));
+        tracks.append(&mut p.tracks);
+    }
     let total = tracks.len();
-    let title = playlist.title.clone();
+    let what = match lists.as_slice() {
+        [one] => format!("“{}”", one.title),
+        _ => format!("{} lists", lists.len()),
+    };
     on_ui(run, move |app| {
         set_status(
             app,
-            2,
-            format!("“{title}”: finding {total} songs on YouTube Music…"),
+            FINDING,
+            format!("{what}: finding {total} songs on YouTube Music…"),
         );
         app.window.set_import_progress(0.0);
     });
     let outcome = find_all(source.as_ref(), tracks, |done, total| {
-        // A few updates a second at most would be enough, but each is tiny and they stop with the import.
         on_ui(run, move |app| {
             app.window
                 .set_import_progress(done as f32 / total.max(1) as f32);
@@ -159,10 +315,10 @@ fn bring(run: u64, link: &Link, source: Arc<dyn mote_core::music::MusicSource>) 
             );
         });
     });
-    on_ui(run, move |app| matched(app, playlist, outcome));
+    on_ui(run, move |app| matched(app, lists, list_of, outcome));
 }
 
-fn matched(app: &Rc<App>, playlist: Playlist, outcome: Outcome) {
+fn matched(app: &Rc<App>, lists: Vec<Playlist>, list_of: Vec<usize>, outcome: Outcome) {
     let picked = outcome
         .matches
         .iter()
@@ -173,35 +329,55 @@ fn matched(app: &Rc<App>, playlist: Playlist, outcome: Outcome) {
         outcome.count(Status::Review),
         outcome.count(Status::None),
     );
-    let mut text = format!("“{}” from {}: ", playlist.title, playlist.from.name());
+    let mut text = match lists.as_slice() {
+        [one] => format!("“{}” from {}: ", one.title, one.from.name()),
+        _ => format!("{} lists: ", lists.len()),
+    };
     text.push_str(&format!("{sure} found"));
     if look > 0 {
         text.push_str(&format!(
-            ", {look} to check (Mote's best guess is picked: change it or skip it)"
+            ", {look} to check (Mote's best guess is picked: change it or leave it out)"
         ));
     }
     if none > 0 {
         text.push_str(&format!(", {none} not found"));
     }
     text.push('.');
-    if let Some(of) = playlist.listed_of {
-        text.push_str(&format!(
-            " The page listed {} of its {of} songs.",
-            sure + look + none
-        ));
+    for p in &lists {
+        if let Some(of) = p.listed_of {
+            text.push_str(&format!(
+                " “{}”'s page listed only part of its {of} songs.",
+                p.title
+            ));
+        }
+        if p.cut_short {
+            text.push_str(&format!(
+                " Spotify shows only the first 100 songs of “{}” without signing in: for the rest, use Spotify's data download (Account privacy → Download your data) and choose its files here.",
+                p.title
+            ));
+        }
     }
-    if playlist.cut_short {
-        text.push_str(
-            " Spotify shows only the first 100 songs of a playlist without signing in: the rest will come with Spotify's export files.",
-        );
-    }
-    app.window.set_import_name(playlist.title.as_str().into());
+    let single = match lists.as_slice() {
+        [one] if !one.liked => Some(one.title.clone()),
+        _ => None,
+    };
+    app.window.set_import_single(single.is_some());
+    app.window
+        .set_import_name(single.unwrap_or_default().as_str().into());
     // The doubtful ones first, if any.
     app.window
         .set_import_filter(if look + none > 0 { 1 } else { 0 });
-    set_status(app, 3, text);
+    set_status(app, READY, text);
     *app.import.borrow_mut() = Some(Import {
-        playlist,
+        lists: lists
+            .into_iter()
+            .map(|p| List {
+                title: p.title,
+                from: p.from,
+                liked: p.liked,
+            })
+            .collect(),
+        list_of,
         outcome,
         picked,
         shown: Vec::new(),
@@ -217,10 +393,13 @@ fn describe(song: &Song) -> String {
     s
 }
 
-fn track_line(t: &Track) -> String {
+fn track_line(t: &Track, list: Option<&str>) -> String {
     let mut s = t.artist.replace("; ", ", ");
     if let Some(d) = t.duration_secs {
         s.push_str(&format!(" · {}", clock(f64::from(d))));
+    }
+    if let Some(l) = list {
+        s.push_str(&format!(" · in {l}"));
     }
     s
 }
@@ -240,6 +419,7 @@ fn show(app: &Rc<App>) {
             _ => true,
         })
         .collect();
+    let several = imp.lists.len() > 1;
     let rows: Vec<ImportRow> = imp
         .shown
         .iter()
@@ -247,9 +427,14 @@ fn show(app: &Rc<App>) {
             let t = &imp.outcome.tracks[i];
             let m = &imp.outcome.matches[i];
             let choices: Vec<SharedString> = m.choices.iter().map(|s| describe(s).into()).collect();
+            let list = several.then(|| imp.lists[imp.list_of[i]].title.as_str());
+            let title = match (&t.youtube_id, t.title.is_empty()) {
+                (Some(id), true) => format!("Video {id} (no longer on YouTube)"),
+                _ => t.title.clone(),
+            };
             ImportRow {
-                title: t.title.as_str().into(),
-                subtitle: track_line(t).into(),
+                title: title.into(),
+                subtitle: track_line(t, list).into(),
                 status: match m.status {
                     Status::Sure => 0,
                     Status::Review => 1,
@@ -275,40 +460,74 @@ fn show(app: &Rc<App>) {
 }
 
 fn save(app: &Rc<App>, name: &str) {
-    let Some((songs, fallback)) = app
-        .import
-        .borrow()
-        .as_ref()
-        .map(|imp| (imp.songs(), imp.playlist.title.clone()))
-    else {
+    let guard = app.import.borrow();
+    let Some(imp) = guard.as_ref() else {
         return;
     };
-    if songs.is_empty() {
-        set_status(app, 3, "No songs are picked: nothing to save.");
+    let mut playlists = 0;
+    let mut liked = 0;
+    let mut first_playlist = None;
+    for (l, list) in imp.lists.iter().enumerate() {
+        let songs = imp.songs_of(l);
+        if songs.is_empty() {
+            continue;
+        }
+        if list.liked {
+            if with_library(app, |lib| lib.like_many(&songs)).is_some() {
+                app.liked
+                    .borrow_mut()
+                    .extend(songs.iter().map(|s| s.id.clone()));
+                liked += songs.len();
+            }
+            continue;
+        }
+        let title = if imp.lists.len() == 1 && !name.trim().is_empty() {
+            name.trim().to_owned()
+        } else {
+            list.title.clone()
+        };
+        let made = with_library(app, |lib| {
+            let id = lib.create_playlist(&title)?;
+            lib.add_to_playlist(id, &songs)?;
+            Ok(id)
+        });
+        if let Some(id) = made {
+            playlists += 1;
+            first_playlist.get_or_insert(id);
+        }
+    }
+    // "from Spotify" when every list came from one app.
+    let from = match imp.lists.first() {
+        Some(f) if imp.lists.iter().all(|l| l.from == f.from) => format!(" from {}", f.from.name()),
+        _ => String::new(),
+    };
+    drop(guard);
+    if playlists == 0 && liked == 0 {
+        set_status(app, READY, "No songs are picked: nothing to save.");
         return;
     }
-    let name = if name.trim().is_empty() {
-        fallback
-    } else {
-        name.trim().to_owned()
-    };
-    let saved = with_library(app, |lib| {
-        let id = lib.create_playlist(&name)?;
-        lib.add_to_playlist(id, &songs)?;
-        Ok(id)
-    });
-    let Some(id) = saved else {
-        return; // with_library put the problem on the status line.
-    };
+    let mut parts = Vec::new();
+    if playlists > 0 {
+        parts.push(format!(
+            "{playlists} playlist{}",
+            if playlists == 1 { "" } else { "s" }
+        ));
+    }
+    if liked > 0 {
+        parts.push(format!("{liked} songs to Liked songs"));
+    }
     set_status(
         app,
-        4,
-        format!("Saved “{name}” to your library with {} songs.", songs.len()),
+        SAVED,
+        format!("Saved {}{from} to your library.", parts.join(" and ")),
     );
-    // Open it in the library.
-    let at = with_library(app, |lib| lib.playlists())
-        .and_then(|ps| ps.iter().position(|p| p.id == id))
-        .unwrap_or(0);
+    refresh_likes(app);
+    // Open what was saved in the library: the first playlist, or Liked songs.
+    let at = first_playlist.and_then(|id| {
+        with_library(app, |lib| lib.playlists())
+            .and_then(|ps| ps.iter().position(|p| p.id == id))
+            .map(|i| i + 1)
+    });
     app.window.set_page(3);
-    show_library(app, Some(at + 1));
+    show_library(app, Some(at.unwrap_or(0)));
 }

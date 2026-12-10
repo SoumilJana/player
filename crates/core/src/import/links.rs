@@ -24,6 +24,8 @@ pub enum Service {
     YouTubeMusic,
     Spotify,
     AppleMusic,
+    /// A file from another tool (Exportify and the like).
+    File,
 }
 
 impl Service {
@@ -32,6 +34,7 @@ impl Service {
             Service::YouTubeMusic => "YouTube Music",
             Service::Spotify => "Spotify",
             Service::AppleMusic => "Apple Music",
+            Service::File => "a file",
         }
     }
 }
@@ -75,6 +78,8 @@ pub struct Playlist {
     pub listed_of: Option<usize>,
     /// The page stopped at its limit and may have more (Spotify's embed shows 100 at most).
     pub cut_short: bool,
+    /// Liked songs: they go into Liked songs, not a playlist of their own.
+    pub liked: bool,
 }
 
 fn query_value<'a>(url: &'a str, key: &str) -> Option<&'a str> {
@@ -190,6 +195,7 @@ pub fn read(link: &Link, source: &dyn MusicSource) -> Result<Playlist, SourceErr
                     .collect(),
                 listed_of: None,
                 cut_short: false,
+                liked: false,
             })
         }
         Link::Spotify { kind, id } => {
@@ -309,6 +315,7 @@ pub fn spotify_page(json: &Value) -> Option<Playlist> {
         by: s(e, "subtitle").replace('\u{a0}', " "),
         listed_of: None,
         cut_short,
+        liked: false,
         tracks,
     })
 }
@@ -370,6 +377,7 @@ pub fn apple_page(json: &Value) -> Option<Playlist> {
         by,
         listed_of: count.filter(|n| *n > tracks.len()),
         cut_short: false,
+        liked: false,
         tracks,
     })
 }

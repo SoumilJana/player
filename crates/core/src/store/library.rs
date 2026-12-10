@@ -139,6 +139,20 @@ impl Library {
         Ok(())
     }
 
+    /// Likes many songs at once (an import), in one transaction; the first one ends up the newest like.
+    pub fn like_many(&mut self, songs: &[Song]) -> Result<()> {
+        let now = super::now_secs();
+        let tx = self.db.transaction()?;
+        for (i, song) in songs.iter().enumerate() {
+            keep_song_in(&tx, song)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO likes (song_id, liked_at) VALUES (?1, ?2)",
+                params![song.id, now - i as i64],
+            )?;
+        }
+        tx.commit()
+    }
+
     pub fn unlike(&self, song_id: &str) -> Result<()> {
         self.db
             .execute("DELETE FROM likes WHERE song_id = ?1", [song_id])?;

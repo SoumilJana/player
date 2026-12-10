@@ -46,6 +46,13 @@ export struct ImportRow {
     picked: int,        // which choice goes in; -1 left out
 }
 
+// A list found in export files, to bring over or not.
+export struct ImportList {
+    name: string,
+    detail: string,
+    chosen: bool,
+}
+
 export struct ProfileRow {
     name: string,
     initial: string,
@@ -522,8 +529,14 @@ export component MainWindow inherits Window {
     in property <[ImportRow]> import-rows;
     in property <int> import-filter;        // 0 all, 1 to check, 2 not found
     in property <[int]> import-counts: [0, 0, 0];
-    in property <int> import-going;         // songs that will be saved
+    in property <int> import-going;         // songs that will be saved (lists chosen, while choosing)
+    in property <[ImportList]> import-lists;
+    in property <bool> import-single;       // one playlist: its name can be changed
     callback import-start(string);
+    callback import-files();
+    callback import-folder();
+    callback import-toggle(int);
+    callback import-bring();
     callback import-show(int);
     callback import-pick(int, int);         // row, choice (-1: leave out)
     callback import-save(string);
@@ -841,7 +854,7 @@ export component MainWindow inherits Window {
             vertical-stretch: 1;
             Text { text: "Bring your music"; color: Theme.text; font-size: 20px; font-weight: 700; }
             Text {
-                text: "Paste a playlist or album link from YouTube Music, Spotify or Apple Music (here or in the search box). Songs from Spotify and Apple Music are found on YouTube Music, and only the doubtful ones are left for you to check. The playlist must be public. Nothing is sent anywhere but to open the link and search YouTube Music.";
+                text: "Paste a public playlist or album link from YouTube Music, Spotify or Apple Music (here or in the search box), or choose an app's export files: they hold every playlist and your liked songs. Songs are found on YouTube Music, and only the doubtful ones are left for you to check. Files are read on this computer; nothing is sent anywhere but to open a link and search YouTube Music.";
                 color: Theme.dim;
                 font-size: 12px;
                 wrap: word-wrap;
@@ -859,6 +872,27 @@ export component MainWindow inherits Window {
                     clicked => { root.import-start(link-box.text); }
                 }
             }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Button {
+                    text: "Choose export files…";
+                    enabled: root.import-state != 1 && root.import-state != 2;
+                    clicked => { root.import-files(); }
+                }
+                Button {
+                    text: "Choose a folder…";
+                    enabled: root.import-state != 1 && root.import-state != 2;
+                    clicked => { root.import-folder(); }
+                }
+                Text {
+                    text: "Spotify's data download (zip), Google Takeout, Apple Music's Library.xml or an exported playlist, or a CSV.";
+                    color: Theme.faint;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
             Text { text: root.import-status; color: Theme.text; font-size: 13px; wrap: word-wrap; }
             if root.import-state == 2: Slider {
                 enabled: false;
@@ -866,21 +900,55 @@ export component MainWindow inherits Window {
                 maximum: 1;
                 value: root.import-progress;
             }
+            if root.import-state == 5: HorizontalLayout {
+                alignment: start;
+                Chip { text: "Bring " + root.import-going + " over"; on: true; clicked => { root.import-bring(); } }
+            }
+            if root.import-state == 5: ListView {
+                vertical-stretch: 1;
+                for l[i] in root.import-lists: Rectangle {
+                    height: 46px;
+                    border-radius: 6px;
+                    background: t.has-hover ? Theme.row-hover : transparent;
+                    t := TouchArea { clicked => { root.import-toggle(i); } }
+                    HorizontalLayout {
+                        padding: 6px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 20px;
+                                height: 20px;
+                                border-radius: 4px;
+                                background: l.chosen ? Theme.accent : transparent;
+                                border-width: l.chosen ? 0 : 1px;
+                                border-color: #5a5a68;
+                                Text { text: l.chosen ? "✓" : ""; color: #ffffff; font-size: 13px; }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: l.name; color: Theme.text; font-size: 14px; overflow: elide; }
+                            Text { text: l.detail; color: Theme.dim; font-size: 12px; overflow: elide; }
+                        }
+                    }
+                }
+            }
             if root.import-state == 3: HorizontalLayout {
                 spacing: 8px;
                 VerticalLayout { alignment: center; Chip { text: "To check (" + root.import-counts[1] + ")"; on: root.import-filter == 1; clicked => { root.import-show(1); } } }
                 VerticalLayout { alignment: center; Chip { text: "Not found (" + root.import-counts[2] + ")"; on: root.import-filter == 2; clicked => { root.import-show(2); } } }
                 VerticalLayout { alignment: center; Chip { text: "All (" + root.import-counts[0] + ")"; on: root.import-filter == 0; clicked => { root.import-show(0); } } }
                 Rectangle { horizontal-stretch: 1; }
-                name-box := LineEdit {
+                if root.import-single: LineEdit {
                     width: 220px;
                     text <=> root.import-name;
                     placeholder-text: "Playlist name";
                 }
-                VerticalLayout { alignment: center; Chip { text: "Save " + root.import-going + " songs as a playlist"; on: true; clicked => { root.import-save(name-box.text); } } }
+                VerticalLayout { alignment: center; Chip { text: "Save " + root.import-going + " songs to the library"; on: true; clicked => { root.import-save(root.import-name); } } }
                 VerticalLayout { alignment: center; Chip { text: "Play"; clicked => { root.import-play(); } } }
             }
-            ListView {
+            if root.import-state != 5: ListView {
                 vertical-stretch: 1;
                 for r[i] in root.import-rows: ImportItem {
                     line: r;

@@ -83,6 +83,9 @@ struct App {
     // "Bring your music" (import.rs).
     import: RefCell<Option<import::Import>>,
     import_model: Rc<VecModel<ImportRow>>,
+    /// Lists read from export files, and whether each is chosen to bring over.
+    import_found: RefCell<Vec<(mote_core::import::links::Playlist, bool)>>,
+    import_lists_model: Rc<VecModel<ImportList>>,
 }
 
 thread_local! {
@@ -175,6 +178,8 @@ fn main() -> Result<(), slint::PlatformError> {
         pending: RefCell::default(),
         import: RefCell::default(),
         import_model: Rc::new(VecModel::default()),
+        import_found: RefCell::default(),
+        import_lists_model: Rc::new(VecModel::default()),
     });
     APP.with(|a| *a.borrow_mut() = Some(Rc::clone(&app)));
     wire_window(&app);

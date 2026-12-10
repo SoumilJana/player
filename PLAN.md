@@ -207,7 +207,7 @@ Rust is **not installed** yet. Phase 0 needs:
 | **3b.4** ✅ | Cover cache on disk with a cap (200 MB, oldest first), shown on the Storage page | Covers load from disk the second time; the cap holds |
 | **3c** ✅ | Autoplay: when the queue ends, similar songs keep playing (YouTube's radio for the last songs); on by default, a switch in Settings | Music doesn't stop at the end of the queue. _Done 2026-12-10, with radios topped up past ~50 songs; checked in the app._ |
 | **3d.1** ✅ | Bring your music, links: the matcher (Prism's `TrackMatcher`), playlist and album links from YouTube Music, Spotify (public embed page: first 100 songs) and Apple Music (public page), review of the doubtful ones, saved as a library playlist; a link pasted in search is recognised | A Spotify playlist link comes over in minutes. _Done 2026-12-10; checked in the app._ |
-| **3d.2** | Bring your music, files: Spotify's data download (playlists, liked songs; also playlists over 100), Google Takeout (YouTube Music playlists, likes), Apple Music's export; dropped onto the window or chosen | Liked songs from Spotify come over |
+| **3d.2** | Bring your music, files: Spotify's data download (playlists, liked songs; also playlists over 100), Google Takeout (YouTube Music playlists, likes), Apple Music's export (Library.xml, a playlist as text), any CSV with title and artist (Exportify); chosen with the system's file picker (Slint 1.19 can't take dropped files) | Liked songs from Spotify come over. ✅ checked in the app 2026-12-10 |
 | **3e** | Optional sign-in: YouTube Music (and Spotify for imports) | Your own YouTube Music library and Home |
 
 Radio (3b.2) comes early because autoplay (3c) is built on it. Parsing is our own, on the raw answers (ytmapi-rs

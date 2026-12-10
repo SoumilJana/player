@@ -34,7 +34,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay; 3d.1 links from other apps); 3d.2 next |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay; 3d links and export files from other apps); 3e next |
 | 4. Design | A big UI phase: a cool, polished look in the spirit of Prism and Spotify (cover rows, rich now playing, album-colour themes, motion) | ⚪ |
 | 5. Lyrics | Synced word-by-word lyrics | ⚪ |
 | 6. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
@@ -234,6 +234,32 @@ cache); **3c** autoplay (similar songs when the queue ends); **3d** bringing you
 export files, with a review of the matches); **3e** optional sign-in, last. Signed-out comes first so nothing
 needs an account.
 
+**What was done (3d.2, 2026-12-10): bringing your music, from export files**
+- **"Choose export files…" or "Choose a folder…"** on the Bring music page. Mote lists every playlist it finds, all
+  ticked; untick any, then "Bring N over". Matching and checking work as for links. Each list is saved as its own
+  playlist, and liked songs go into **Liked songs**.
+- **What it reads** (a zip as it came, or the files from it):
+
+  | From | File | What's in it |
+  |---|---|---|
+  | Spotify (data download) | `Playlist*.json`, `YourLibrary.json` | every playlist, any length; Liked Songs |
+  | Google Takeout | `playlists/<name>-videos.csv` (and the older layout) | YouTube Music playlists, Liked music |
+  | Apple Music | `Library.xml` (Export Library), a playlist exported as text | every playlist, the library |
+  | Other tools | any CSV with title and artist columns (Exportify…) | one playlist |
+
+- **Takeout lists only video IDs.** Mote looks their details up 50 at a time with the web app's own `get_queue`
+  call, which is new in our client. One unknown ID makes YouTube refuse the whole batch, so a refused batch is split
+  in half until the unknown ID is found and left out.
+- **Planned vs. done:** the plan said "dropped onto the window or chosen". **Changed:** chosen only. **Why:** Slint
+  1.19 doesn't pass on files dropped from outside. The system's own file picker (`rfd`) does the job; `zip` reads
+  the downloads. Prism reads only Spotify's files and its history files, so the Takeout, Apple and CSV readers are
+  new work. **Also:** a song in several lists is looked up once, and liked songs are saved in one transaction.
+- **Checked:** 5 new tests (Spotify, both Takeout layouts, an Exportify CSV, Apple's Library.xml and UTF-16 text,
+  a zip with files passed over; Prism's own Spotify sample files read the same). Live over a folder with Spotify's
+  sample files, a Takeout playlist and an Exportify CSV: 4 lists, 10 songs read in 1 ms, matched in 4.6 s: 9 for
+  sure, and 1 not found (a made-up video ID, on purpose). 74 tests in all; clippy clean. Program 21.3 MB (+0.3 MB).
+- **Checked in the app** (2026-12-10). Two fixes after the first look: the tick boxes stretched into bars (now fixed 20 px boxes), and a zip packed on Windows named the Takeout list by its whole path (names now split on `\` too).
+
 **What was done (3d.1, 2026-12-10): bringing your music, by link**
 - **"Bring music"** in the header opens a page with one box: paste a playlist or album link from YouTube Music,
   Spotify or Apple Music. A link pasted into the search box works too. Mote reads the playlist, finds each song on
@@ -420,8 +446,9 @@ time. Phase 3a gave it a name, **Mote**, and a memory: local profiles with likes
 quality that follows the network, at the same ~60 MB and well under 0.1% CPU in the background. Phase 3b added
 browsing (search tabs, album, artist and playlist pages, Home, Explore, song radio, a cover cache), and 3c added
 autoplay, so the music keeps going when the queue ends. 3d.1 brings playlists over from YouTube Music, Spotify and
-Apple Music by pasting a link: 89–100% of songs matched for sure in tests, in seconds. Next up: **3d.2**, export files
-(Spotify's data download, Google Takeout, Apple Music).
+Apple Music by pasting a link: 89–100% of songs matched for sure in tests, in seconds. 3d.2 reads their export files
+too (Spotify's data download, Google Takeout, Apple Music's library, CSVs), liked songs included. Next up: **3e**,
+optional sign-in.
 
 ---
 

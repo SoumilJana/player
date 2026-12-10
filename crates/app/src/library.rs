@@ -435,7 +435,7 @@ pub fn toggle_like(app: &Rc<App>, song: &Song) {
 }
 
 /// Puts the hearts right everywhere they show.
-fn refresh_likes(app: &Rc<App>) {
+pub fn refresh_likes(app: &Rc<App>) {
     let liked = app.liked.borrow();
     let fix = |model: &VecModel<SongRow>, songs: &[Song]| {
         for (i, song) in songs.iter().enumerate() {

@@ -47,6 +47,8 @@ const MAX_PARTS: u32 = 50;
 
 /// At most this many parts of a page of shelves (Home) are fetched.
 const PAGE_PARTS: u32 = 4;
+/// Songs asked for in one "get_queue".
+const SONGS_AT_ONCE: usize = 50;
 
 /// The `params` YouTube Music's web app sends for each search tab (as in Prism's `SearchFilter`).
 fn search_params(kind: SearchKind) -> &'static str {
@@ -57,6 +59,26 @@ fn search_params(kind: SearchKind) -> &'static str {
         SearchKind::Artists => "EgWKAQIgAWoMEA4QChADEAQQCRAF",
         // YouTube Music's own playlists; people's playlists are another tab, left for later.
         SearchKind::Playlists => "EgeKAQQoADgBagwQDhAKEAMQBBAJEAU=",
+    }
+}
+
+impl YouTubeMusic {
+    /// One `get_queue`. A single unknown id fails the whole answer (404): then each half is asked on its own, down
+    /// to the id at fault, which is left out. A network failure stops it.
+    fn songs_part(&self, ids: &[String], out: &mut Vec<Song>) -> Result<(), SourceError> {
+        match self.api.post("music/get_queue", json!({ "videoIds": ids })) {
+            Ok(answer) => {
+                out.extend(parse::queue_songs(&answer));
+                Ok(())
+            }
+            Err(SourceError::Service(_)) if ids.len() > 1 => {
+                let (a, b) = ids.split_at(ids.len() / 2);
+                self.songs_part(a, out)?;
+                self.songs_part(b, out)
+            }
+            Err(SourceError::Service(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 }
 
@@ -165,6 +187,15 @@ impl MusicSource for YouTubeMusic {
             .as_ref()
             .and_then(parse::radio)
             .ok_or_else(|| SourceError::Service("no radio for this song".into()))
+    }
+
+    fn songs(&self, ids: &[String]) -> Result<Vec<Song>, SourceError> {
+        // The web app's "get_queue", which answers for many songs at once (how a shared queue is opened).
+        let mut out = Vec::with_capacity(ids.len());
+        for part in ids.chunks(SONGS_AT_ONCE) {
+            self.songs_part(part, &mut out)?;
+        }
+        Ok(out)
     }
 
     fn artist(&self, id: &str) -> Result<Artist, SourceError> {

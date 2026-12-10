@@ -433,6 +433,25 @@ fn panel_song(r: &Value) -> Option<Song> {
     })
 }
 
+/// The songs of a `get_queue` answer, in its order.
+pub(super) fn queue_songs(answer: &Value) -> Vec<Song> {
+    answer
+        .get("queueDatas")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|q| {
+            let c = q.get("content")?;
+            c.get("playlistPanelVideoRenderer").or_else(|| {
+                c.pointer(
+                    "/playlistPanelVideoWrapperRenderer/primaryRenderer/playlistPanelVideoRenderer",
+                )
+            })
+        })
+        .filter_map(panel_song)
+        .collect()
+}
+
 /// The songs of a radio (or its next part), and the token for more. `None` when the answer holds no queue at all.
 pub(super) fn radio(answer: &Value) -> Option<Radio> {
     let panel = find(answer, "playlistPanelRenderer")

@@ -6,7 +6,7 @@ Format: date · what was done · decisions made · what's left open.
 
 ---
 
-## Session 5 · 2026-12-10: Phase 3c autoplay, 3d.1 links from other apps
+## Session 5 · 2026-12-10: Phase 3c autoplay, 3d links and export files from other apps
 
 ### Done
 - **3c autoplay (done, checked in the app by the user):**
@@ -54,8 +54,30 @@ Format: date · what was done · decisions made · what's left open.
   - *Measured live:* Spotify 50 songs 50 sure in 8.6 s; Spotify 100 (80s) 89 sure, 11 to check, 16.5 s; Apple 50 of
     50 in 7.5 s; an Apple album 11 of 11; a YouTube playlist of 182 in 2.0 s. `examples/import.rs` runs it.
 
+- **Pushed** 3d.1 (`f17ffd6`).
+- **3d.2 export files (checked in the app):**
+  - *Planned:* Spotify's data download, Google Takeout, Apple Music's export, "dropped onto the window or chosen".
+  - *Done:* `core/src/import/files.rs` reads Spotify (`Playlist*.json`, `YourLibrary.json`, as Prism's
+    `SpotifyExport`), Takeout playlist CSVs (new `-videos.csv` and the older layout with a header block), Apple's
+    `Library.xml` (a small plist reader, no XML crate) and text playlists (UTF-16, tab-separated), and any CSV with
+    title and artist columns (Exportify). Zips and folders are read whole. The screen lists the lists found (all
+    ticked), then matches, checks and saves: each list a playlist, liked songs into Liked songs (`like_many`, one
+    transaction).
+  - *Changed, and why:* no dropping files onto the window (Slint 1.19 can't take them): a "Choose export files…" /
+    "Choose a folder…" picker (`rfd` 0.18) instead. `zip` 9.9 (deflate only) for the downloads.
+  - *New in the client:* `MusicSource::songs(ids)`, YouTube Music's `music/get_queue`, 50 ids a call, for Takeout's
+    bare video ids. *Learned:* one unknown id makes the whole call answer 404; a refused batch is halved until the
+    id at fault is found and left out (4 of 5 in 3.1 s with one bad id; 0.9 s without).
+  - *Fixed after the first check in the app:* the list's tick boxes stretched into wide bars (a `Chip` only sets a
+    minimum width): now a fixed 20 px box. A zip packed by PowerShell names its entries with `\`, so the Takeout list
+    showed its whole path as its name: file names now split on both `/` and `\` (test added).
+  - *Also:* a song in several lists is looked up once (keyed by video id, or core title + main artist).
+  - *Checked:* 5 new tests; live over a sample folder (Prism's Spotify fixtures, a Takeout CSV, an Exportify CSV): 4
+    lists, 10 songs, 9 sure in 4.6 s, the made-up id not found. 74 tests; clippy clean; 21.3 MB.
+
 ### Decisions
 - Top up at ≤ 2 songs left (Prism's threshold), 25 songs a batch.
+- Lists found in files start ticked; a liked list goes into Liked songs rather than a playlist of its own.
 - Doubtful songs start with Mote's best guess picked (not left out), so "Save" is one click; the listener can change
   or leave out each one.
 - An autoplay failure is shown only if the music has stopped for it. Otherwise it's retried at the next song.
@@ -66,7 +88,9 @@ Format: date · what was done · decisions made · what's left open.
 - [ ] A marker in the queue where autoplay's songs begin (Phase 4, Design).
 - [x] Check 3d.1 in the app: paste a Spotify, an Apple Music and a YouTube Music link; check a doubtful song; save
       and open the playlist; paste a link into the search box.
-- [ ] 3d.2: export files (Spotify data download incl. liked songs and playlists over 100, Google Takeout, Apple).
+- [x] 3d.2: export files (built, session 5).
+- [x] Check 3d.2 in the app (done; two fixes).
+- [ ] Linux: `rfd` uses the desktop portal there; check the picker when the Linux build is tried by hand.
 - [ ] 3e: sign-in.
 - [ ] Search results: read the explicit badge, so the matcher can prefer the explicit twin as Prism does.
 
