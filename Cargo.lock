@@ -3535,6 +3535,8 @@ dependencies = [
  "slint-build",
  "souvlaki",
  "tao",
+ "webview2-com",
+ "windows",
  "wry",
 ]
 

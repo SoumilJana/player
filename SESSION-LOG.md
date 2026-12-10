@@ -117,6 +117,23 @@ Format: date · what was done · decisions made · what's left open.
     here (the cookie never goes through the chat): `examples/account.rs` reads it from `MOTE_COOKIE` for a check by
     hand. 77 tests; clippy clean; 21.8 MB.
 
+- **Pushed** 3e.1 and the Settings fix (`509bec0`, `1de94a8`).
+- **3e.2 Spotify by signing in (built and checked in the app by the owner):**
+  - *Planned:* the listener's own developer app (PKCE, loopback redirect), RULES B4; I advised against Prism's
+    web-player way (against Spotify's terms; the same private-token route was refused earlier this session).
+  - *Done, at the owner's request ("we just log in to get the playlists and liked songs so they can switch without
+    hesitation"):* the web-player way, opt-in and warned, read-only. `core/src/import/spotify_web.rs` (no window: which
+    requests are Spotify's, token answers, the four reads and their parsers, the whole-library read, with Prism's
+    codes) and, in `app/src/webview.rs`, a second WebView2 window mode that answers the page's own token request
+    through the raw WebView2 `WebResourceRequested` event (`webview2-com`, `windows`, the same versions wry uses).
+    `app/src/spotify.rs` runs the flow: hidden check, visible sign-in if none, read, chooser. RULES B4 amended.
+  - *Checked:* 6 new tests; the real app's flow up to the sign-in window (the page's token request was seen and
+    answered "not signed in" without sending anything to Spotify). I did not fetch a token or read anything from
+    Spotify: that needs the owner's account.
+  - *Not done:* a file of newer codes to fetch (none exists for Mote); non-Windows (no window there yet).
+  - *Learned:* WebView2's `WebResourceRequested` gives the page's request headers without cookies, so the cookies
+    are read from the cookie manager on each page load and joined to the carried request.
+
 ### Decisions
 - Top up at ≤ 2 songs left (Prism's threshold), 25 songs a batch.
 - Lists found in files start ticked; a liked list goes into Liked songs rather than a playlist of its own.
@@ -138,8 +155,13 @@ Format: date · what was done · decisions made · what's left open.
       another while on Home: Home and Bring music must show nothing of the first one's.
 - [ ] Liked music over 5,000 songs, or with a part that fails to load, shows as if complete (Prism returns a
       `complete` flag): say so in the chooser.
-- [ ] 3e.2: Spotify through the listener's own developer app (PKCE, loopback); read Prism's `SpotifyAuth.kt`,
-      `LoopbackReceiver.kt` first.
+- [x] 3e.2: Spotify by signing in (built, session 5).
+- [x] Check 3e.2 in the app: "From my Spotify account": sign in in the window (it closes by itself), the lists
+      appear (Liked Songs and playlists, followed ones too); bring a few over; a second time it needs no login;
+      "Forget my Spotify sign-in" asks for the login again. Tell me what Spotify's page does in the window (a
+      captcha or a block would need a different way).
+- [ ] 3e.2: a small file of newer Spotify codes that Mote can fetch (Prism has one), so a change doesn't need a
+      release; and the developer-app way (PKCE, loopback) as the safe option beside it.
 - [ ] Sign-in: a second Google account in the same browser (`authuser` 1+), and keeping the cookie in the system's
       keychain (DPAPI, Keychain, Secret Service) rather than a plain file.
 - [ ] Linux: `rfd` uses the desktop portal there; check the picker when the Linux build is tried by hand.

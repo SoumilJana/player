@@ -7,6 +7,7 @@ mod covers;
 mod import;
 mod library;
 mod media;
+mod spotify;
 #[cfg(windows)]
 mod webview;
 
@@ -188,6 +189,7 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_window(&app);
     import::wire(&app);
     account::wire(&app);
+    spotify::wire(&app);
     browse::wire(&app);
     wire_tray(&app);
     library::start(&app);
@@ -205,9 +207,17 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // For testing the sign-in window inside the real app (it once crashed there, and not in a standalone example):
     // `MOTE_TEST_SIGNIN=1` opens it three seconds after start, with the profile open.
-    if std::env::var_os("MOTE_TEST_SIGNIN").is_some() {
-        slint::Timer::single_shot(Duration::from_secs(3), || {
-            with_app(account::open_sign_in_window)
+    // `MOTE_TEST_SIGNIN=spotify` starts the Spotify import instead (its window is checked hidden first).
+    if let Some(which) = std::env::var_os("MOTE_TEST_SIGNIN") {
+        let spotify = which == "spotify";
+        slint::Timer::single_shot(Duration::from_secs(3), move || {
+            with_app(|app| {
+                if spotify {
+                    spotify::bring(app)
+                } else {
+                    account::open_sign_in_window(app)
+                }
+            })
         });
     }
 

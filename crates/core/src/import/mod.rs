@@ -4,6 +4,7 @@ pub mod files;
 pub mod keys;
 pub mod links;
 pub mod matcher;
+pub mod spotify_web;
 
 use std::collections::HashMap;
 use std::sync::Mutex;

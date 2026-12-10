@@ -61,6 +61,10 @@ Same as A7. There is no backend of ours, ever. Everything runs on the user's com
 Users can bring in their **playlists, liked songs and library** from:
 - **YouTube Music**, by signing in to their own account.
 - **Spotify**, with the user's own free Spotify developer app, the same way Prism does it. This method needs no server.
+  *Amended 2026-12-10 (the owner's choice):* the way Mote builds first is the other one Prism has, signing in on
+  Spotify's own page in a window, read-only. It is unofficial and against Spotify's terms, so it is opt-in, says so
+  before the sign-in, only ever reads the listener's own playlists and liked songs, and sits beside Spotify's data
+  download, which stays the safe way. The developer-app way remains a possible addition.
 - **Apple Music**. Note: Apple's API needs an Apple developer token, which means a paid Apple Developer account. As a
   fallback, users can import exported playlist files.
 

@@ -22,6 +22,9 @@ rfd = "0.18.0"
 [target.'cfg(windows)'.dependencies]
 wry = { version = "0.58.2", default-features = false, features = ["os-webview"] }
 tao = { version = "0.38.0", default-features = false, features = ["rwh_06"] }
+# The Spotify sign-in answers the page's own token request itself (3e.2): the raw WebView2 objects, same versions as wry's.
+webview2-com = "0.39"
+windows = "0.62"
 
 [build-dependencies]
 slint-build.workspace = true

@@ -615,6 +615,10 @@ export component MainWindow inherits Window {
     callback yt-sign-out();
     callback yt-open-site();
     callback yt-bring();
+    // Spotify, by signing in (Bring music)
+    in property <bool> spotify-window;       // the window is offered (Windows)
+    callback spotify-bring();
+    callback spotify-forget();
     callback clear-history();
     callback compact-library();
     callback clear-covers();
@@ -903,6 +907,11 @@ export component MainWindow inherits Window {
                     enabled: root.import-state != 1 && root.import-state != 2;
                     clicked => { root.yt-bring(); }
                 }
+                if root.spotify-window: Button {
+                    text: "From my Spotify account";
+                    enabled: root.import-state != 1 && root.import-state != 2;
+                    clicked => { root.spotify-bring(); }
+                }
                 Text {
                     text: "Spotify's data download (zip), Google Takeout, Apple Music's Library.xml or an exported playlist, or a CSV.";
                     color: Theme.faint;
@@ -910,6 +919,17 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                     wrap: word-wrap;
                 }
+            }
+            if root.spotify-window: HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "\"From my Spotify account\" opens Spotify's own sign-in page in a window and reads your liked songs and playlists, including followed ones; it never changes anything and never sees your password. It is unofficial and against Spotify's terms, and may stop working when Spotify changes its web player. Spotify's data download is the safe way.";
+                    color: Theme.faint;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout { alignment: start; Button { text: "Forget my Spotify sign-in"; clicked => { root.spotify-forget(); } } }
             }
             Text { text: root.import-status; color: Theme.text; font-size: 13px; wrap: word-wrap; }
             if root.import-state == 2: Slider {

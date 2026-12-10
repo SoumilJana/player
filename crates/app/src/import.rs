@@ -20,8 +20,8 @@ use crate::{App, ImportList, ImportRow, clock, with_app};
 pub const PAGE: i32 = 6;
 
 // What the page shows (`import-state`).
-const WAITING: i32 = 0;
-const READING: i32 = 1;
+pub const WAITING: i32 = 0;
+pub const READING: i32 = 1;
 const FINDING: i32 = 2;
 const READY: i32 = 3;
 const SAVED: i32 = 4;
@@ -145,13 +145,13 @@ pub fn take_link(app: &Rc<App>, text: &str) -> bool {
     true
 }
 
-fn set_status(app: &App, state: i32, text: impl Into<SharedString>) {
+pub fn set_status(app: &App, state: i32, text: impl Into<SharedString>) {
     app.window.set_import_state(state);
     app.window.set_import_status(text.into());
 }
 
 /// A new import: whatever the last one was doing is dropped.
-fn begin(app: &Rc<App>) -> u64 {
+pub fn begin(app: &Rc<App>) -> u64 {
     *app.import.borrow_mut() = None;
     app.import_found.borrow_mut().clear();
     app.import_model.set_vec(Vec::new());
@@ -170,7 +170,7 @@ pub fn reset(app: &App) {
 }
 
 /// On another thread: updates go back to the window only while this is still the latest import.
-fn on_ui(run: u64, f: impl FnOnce(&Rc<App>) + Send + 'static) {
+pub fn on_ui(run: u64, f: impl FnOnce(&Rc<App>) + Send + 'static) {
     let _ = slint::invoke_from_event_loop(move || {
         if RUN.load(Ordering::Relaxed) == run {
             with_app(f);
@@ -178,7 +178,7 @@ fn on_ui(run: u64, f: impl FnOnce(&Rc<App>) + Send + 'static) {
     });
 }
 
-fn spawn(app: &Rc<App>, f: impl FnOnce() + Send + 'static) {
+pub fn spawn(app: &Rc<App>, f: impl FnOnce() + Send + 'static) {
     if let Err(e) = std::thread::Builder::new().name("import".into()).spawn(f) {
         set_status(app, WAITING, e.to_string());
     }
@@ -306,7 +306,7 @@ pub fn bring_account(app: &Rc<App>) {
 }
 
 /// Lists found (in files or the account) to choose from; `note` is added to the line above them.
-fn offer(app: &Rc<App>, mut found: Vec<Playlist>, note: Option<String>, none: &str) {
+pub fn offer(app: &Rc<App>, mut found: Vec<Playlist>, note: Option<String>, none: &str) {
     found.retain(|p| !p.tracks.is_empty());
     if found.is_empty() {
         set_status(app, WAITING, format!("{none}{}", note.unwrap_or_default()));
@@ -325,7 +325,7 @@ fn offer(app: &Rc<App>, mut found: Vec<Playlist>, note: Option<String>, none: &s
 }
 
 /// A few names, then how many more.
-fn shorten(names: &[String]) -> String {
+pub fn shorten(names: &[String]) -> String {
     let mut s = names.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
     if names.len() > 4 {
         s.push_str(&format!(" and {} more", names.len() - 4));

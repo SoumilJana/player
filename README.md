@@ -34,7 +34,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay; 3d links and export files from other apps; 3e.1 YouTube Music sign-in); 3e.2 next |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay; 3d links and export files from other apps; 3e.1 YouTube Music sign-in; 3e.2 Spotify sign-in import) |
 | 4. Design | A big UI phase: a cool, polished look in the spirit of Prism and Spotify (cover rows, rich now playing, album-colour themes, motion) | ⚪ |
 | 5. Lyrics | Synced word-by-word lyrics | ⚪ |
 | 6. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
@@ -233,6 +233,36 @@ Phase 3 is split in parts: **3a** profiles, library and audio quality (done); **
 cache); **3c** autoplay (similar songs when the queue ends); **3d** bringing your music from other apps (playlist links and
 export files, with a review of the matches); **3e** optional sign-in, last. Signed-out comes first so nothing
 needs an account.
+
+**What was done (3e.2, 2026-12-10): bringing a Spotify library over by signing in**
+- **Bring music → "From my Spotify account"** (Windows). A window opens on Spotify's own sign-in page; you sign in
+  there (Mote never sees the password). Mote then reads your **liked songs and every playlist, your own and the ones
+  you follow, of any length**, through the same chooser, matching and review as every other import: liked songs go
+  into Liked songs, each playlist becomes a playlist. **Forget my Spotify sign-in** deletes what the window kept.
+- **How the token is got** (Prism's way, not copied code): a window loads `open.spotify.com`; when the page asks for
+  its own token (`/api/token`), Mote sends that one request on itself (the page's headers and the session's cookies,
+  read from WebView2's cookie manager), keeps the token (about an hour) and gives the page an empty answer, so the
+  page never becomes a player. No script is put into the page. A kept sign-in is checked with a window that is
+  never shown; with none, the visible sign-in opens, and it closes by itself when the token comes. Everything that
+  isn't Spotify's own host is answered empty while hidden.
+- **How the library is read:** the web player's own GraphQL (`libraryV3`, `fetchLibraryTracks`, `fetchPlaylist`,
+  `profileAttributes`) with the token, 350 ms between requests, 50 a page. **Read-only, enforced in the code:** only
+  those four operations can be sent. A 429 shows Spotify's wait; a refused token means "sign in again"; a code
+  Spotify has changed says "Mote needs an update".
+- **Planned vs. done:** the plan (and RULES B4) said Spotify through the listener's own developer app (PKCE, loopback).
+  **Changed, at the owner's request:** the sign-in way. **Why:** nothing to set up, and it reads followed playlists,
+  which the developer-app route can't any more (403 since February 2026). **Cost, said in the app:** it is unofficial
+  and against Spotify's terms, and it uses codes Spotify changes every few months (Prism ships a small file to patch
+  them from; Mote has none yet, so a change means an update). RULES B4 was amended to say so.
+- **Credit:** the built-in codes are Prism's, which credits Meld (GPL-3.0,
+  github.com/FrancescoGrazioso/Meld) for them. Mote is GPL-3.0-or-later too.
+- **Checked:** 6 new tests (what is Spotify's own request, the headers carried, token answers, read answers, and
+  parsing liked songs, playlists and their songs). **In the real app** (lesson from the sign-in crash): the hook
+  `MOTE_TEST_SIGNIN=spotify` runs the import's first step; with no sign-in kept, the never-shown window saw the page's
+  token request (no session cookie, so nothing was sent to Spotify), and the visible "Sign in to Spotify" window
+  opened 4–6 s after the hook fired in three runs, the app staying up (a first run on a cold window profile showed nothing within 20 s; the hidden check gives up after 30 s with a message). **Not checked here:** a real sign-in and a real
+  library read: they need your Spotify account. 79 tests; clippy clean. Program 22.0 MB (+0.2 MB).
+- **Checked in the app by the owner (2026-12-10):** the Spotify sign-in and library import worked.
 
 **What was done (3e.1, 2026-12-10): signing in to YouTube Music (optional)**
 - **Settings → YouTube Music account → "Sign in with Google".** A window opens on Google's own sign-in page
@@ -500,8 +530,8 @@ browsing (search tabs, album, artist and playlist pages, Home, Explore, song rad
 autoplay, so the music keeps going when the queue ends. 3d.1 brings playlists over from YouTube Music, Spotify and
 Apple Music by pasting a link: 89–100% of songs matched for sure in tests, in seconds. 3d.2 reads their export files
 too (Spotify's data download, Google Takeout, Apple Music's library, CSVs), liked songs included. 3e.1 adds an
-optional YouTube Music sign-in: your own Home, and your likes and playlists brought over. Next up: **3e.2**, Spotify
-through your own developer app.
+optional YouTube Music sign-in: your own Home, and your likes and playlists brought over. 3e.2 brings a Spotify
+library over by signing in on Spotify's own page. Phase 3 is then complete; next is Phase 4, Design.
 
 ---
 
@@ -518,6 +548,8 @@ cargo run --release
 
 - Based on the ideas and design of **[Prism](https://github.com/Yigder/Prism)** by **Yigder**, GPL-3.0-or-later.
   This project is not made or supported by him.
+- The Spotify sign-in import uses the web player's query codes as listed in Prism, which credits
+  [Meld](https://github.com/FrancescoGrazioso/Meld) (GPL-3.0) for them.
 - Built with [Slint](https://slint.dev) and other open-source libraries. See [TECH-STACK-RESEARCH.md](TECH-STACK-RESEARCH.md).
 
 Licensed under the **GNU General Public License v3.0 or later**.
