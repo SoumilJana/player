@@ -17,5 +17,11 @@ raw-window-handle = "0.6"
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 rfd = "0.18.0"
 
+# The "Sign in with Google" window (Phase 3e.1): the system's WebView2, which Windows 11 has. Created only while
+# signing in, and gone when it closes.
+[target.'cfg(windows)'.dependencies]
+wry = { version = "0.58.2", default-features = false, features = ["os-webview"] }
+tao = { version = "0.38.0", default-features = false, features = ["rwh_06"] }
+
 [build-dependencies]
 slint-build.workspace = true

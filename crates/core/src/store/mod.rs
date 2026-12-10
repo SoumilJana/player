@@ -1,14 +1,17 @@
 //! What the app keeps on this computer: profiles, and each profile's library and settings.
 //!
-//! Everything lives in one folder ([`data_dir`]); nothing is sent anywhere (RULES.md B2, B3).
+//! Everything lives in one folder ([`data_dir`]); nothing is sent anywhere (RULES.md B2, B3), except the YouTube Music
+//! sign-in, which goes to music.youtube.com only.
 //!
 //! ```text
 //! <data dir>/profiles.json          the profiles and which was used last
 //! <data dir>/profiles/<id>/library.db   likes, playlists, plays (SQLite)
 //! <data dir>/profiles/<id>/settings.json
+//! <data dir>/profiles/<id>/youtube-account.json   the YouTube Music sign-in, if any (deleted on sign-out)
 //! <data dir>/covers/                 cover art, shared by all profiles, capped (covers.rs)
 //! ```
 
+pub mod account;
 pub mod covers;
 pub mod library;
 pub mod profiles;

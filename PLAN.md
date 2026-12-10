@@ -39,7 +39,7 @@ while playing minimized**.
 | Tray | `tray-icon` | Close-to-tray keeps only audio running |
 | Spotify import | Web API with the user's own app (PKCE, loopback redirect) | Same approach as Prism's `data/spotify/*`, no server (B2) |
 | Apple Music import | Exported playlist files (CSV/XML) first; MusicKit later if a developer token is available | |
-| Sign-in to YouTube Music | System browser + cookie paste first; embedded webview later only if it can be made light | Never stores cookies outside the app's data folder (B3) |
+| Sign-in to YouTube Music | WebView2 window (`wry`/`tao`, Windows) read for cookies; cookie paste as the fallback. *Changed 2026-12-10: the paste came first, the window followed at once because Prism signs in that way and pasting from DevTools is too much to ask* | Never stores cookies outside the app's data folder (B3) |
 | Packaging | `cargo-packager` / `cargo-bundle` | MSI/EXE (Windows), DMG (macOS), AppImage + .deb (Linux) |
 | CI | GitHub Actions on Windows, macOS and Ubuntu runners | Builds all installers |
 
@@ -170,7 +170,7 @@ restyling a little in each phase. Until then screens stay plain and working; the
 | YouTube changes its stream protection and playback breaks | Follow Prism's `data/stream` fixes and update the bundled EJS solver; the source is a swappable trait so a fallback (a user-installed `yt-dlp`) can plug in |
 | ytmapi-rs breaks or goes stale | Every call goes through our own `MusicSource` trait; Prism's InnerTube client is the blueprint for replacing any call ourselves |
 | A Slint UI can't match Prism's heavy visuals (blur, animated backdrops) | Aim for clean and fast over flashy (B1 wins). Keep a few effects, optional |
-| Sign-in to YouTube Music without a heavy embedded browser | Start with cookie import from the system browser; review later |
+| Sign-in to YouTube Music without a heavy embedded browser | *Changed 2026-12-10:* the system's WebView2 (no browser bundled), in a window that exists only while signing in; a pasted cookie stays as the fallback. Linux (WebKitGTK) and macOS (WKWebView) later |
 | The rewrite takes long | MVP first (phase 2); features in order of value |
 | macOS builds need a Mac to test | CI builds them; testing on a Mac (yours or a friend's) before each release. Signing is optional ($99/yr) |
 
@@ -208,7 +208,8 @@ Rust is **not installed** yet. Phase 0 needs:
 | **3c** ✅ | Autoplay: when the queue ends, similar songs keep playing (YouTube's radio for the last songs); on by default, a switch in Settings | Music doesn't stop at the end of the queue. _Done 2026-12-10, with radios topped up past ~50 songs; checked in the app._ |
 | **3d.1** ✅ | Bring your music, links: the matcher (Prism's `TrackMatcher`), playlist and album links from YouTube Music, Spotify (public embed page: first 100 songs) and Apple Music (public page), review of the doubtful ones, saved as a library playlist; a link pasted in search is recognised | A Spotify playlist link comes over in minutes. _Done 2026-12-10; checked in the app._ |
 | **3d.2** | Bring your music, files: Spotify's data download (playlists, liked songs; also playlists over 100), Google Takeout (YouTube Music playlists, likes), Apple Music's export (Library.xml, a playlist as text), any CSV with title and artist (Exportify); chosen with the system's file picker (Slint 1.19 can't take dropped files) | Liked songs from Spotify come over. ✅ checked in the app 2026-12-10 |
-| **3e** | Optional sign-in: YouTube Music (and Spotify for imports) | Your own YouTube Music library and Home |
+| **3e.1** | Optional YouTube Music sign-in: "Sign in with Google" (a WebView2 window on Google's sign-in page, cookies read from its cookie manager; Windows) with a pasted cookie as the collapsed Advanced fallback (kept in the profile's folder, deleted on sign-out, with the window's browsing data); signed-in requests (`SAPISIDHASH`, brand accounts); Home is your own; your likes and library playlists come over through the 3d chooser. Searches and streams stay signed out | Your own YouTube Music library and Home. ✅ checked in the app 2026-12-10 |
+| **3e.2** | Spotify for imports through the listener's own developer app (Authorization Code + PKCE, a loopback redirect; RULES B4, Prism's `SpotifyAuth.kt`): liked songs and every playlist without a download. Not the web player's token (Prism's newer way, against Spotify's terms) | Spotify likes come over without waiting for a data download |
 
 Radio (3b.2) comes early because autoplay (3c) is built on it. Parsing is our own, on the raw answers (ytmapi-rs
 only sends the requests): one odd row must never fail a whole page (the "jalebi" search, 2026-12-10).
@@ -222,8 +223,9 @@ only sends the requests): one odd row must never fail a whole page (the "jalebi"
   wherever it's pasted), export files second (Google Takeout, Spotify data, Apple Music export, dropped onto the
   window). Songs from Spotify or Apple are matched on YouTube Music (title, artist, length) and only doubtful ones are
   shown for review. Liked songs that can't be shared as a link: the screen shows the shortest way (for Spotify: select
-  all liked songs → add to a new playlist → copy link). YouTube Music likes need Takeout or a one-time sign-in that's
-  forgotten afterwards.
+  all liked songs → add to a new playlist → copy link). YouTube Music likes need Takeout or the sign-in. *Changed in 3e.1:*
+  the sign-in is kept (with a Sign out that deletes it), since "your own library and Home" needs it; it was planned
+  as forgotten after one import.
 - **Audio quality:** Auto (default), High, Normal, Low, as in Prism's `AudioPick`. Signed out, High is YouTube's best
   free stream (Opus ~130–160 kbps); 256 kbps AAC needs Premium sign-in. Normal is the biggest stream at most ¾ of
   High's (signed out: Opus ~70 kbps), Low the smallest (~50 kbps). Prism's "nearest 128 kbps" rule for Normal is not

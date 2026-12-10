@@ -194,6 +194,41 @@ impl fmt::Display for SourceError {
 
 impl std::error::Error for SourceError {}
 
+/// A signed-in session with the service, as it's kept in the profile's folder (RULES B3: nowhere else). For YouTube
+/// Music: the browser's cookies for music.youtube.com, which Google account on them (`auth_user`), and the channel
+/// (`data_sync_id`, "brand||user" for a brand account).
+#[derive(Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Credentials {
+    pub cookie: String,
+    #[serde(default)]
+    pub auth_user: u32,
+    #[serde(default)]
+    pub data_sync_id: String,
+}
+
+/// Never shows the cookie: it's a password in all but name.
+impl fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Credentials")
+            .field(
+                "cookie",
+                &format_args!("<{} characters, hidden>", self.cookie.len()),
+            )
+            .field("auth_user", &self.auth_user)
+            .field("data_sync_id", &self.data_sync_id)
+            .finish()
+    }
+}
+
+/// Who is signed in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Account {
+    pub name: String,
+    /// The e-mail address, or the channel's handle.
+    pub email: String,
+    pub photo: Option<String>,
+}
+
 /// A music service. Calls block, so callers run them off the UI and audio threads.
 pub trait MusicSource: Send + Sync {
     fn search_songs(&self, query: &str) -> Result<Vec<Song>, SourceError>;
@@ -232,6 +267,29 @@ pub trait MusicSource: Send + Sync {
 
     /// An artist's page.
     fn artist(&self, _id: &str) -> Result<Artist, SourceError> {
+        Err(SourceError::Service("not offered by this source".into()))
+    }
+
+    /// Checks `cookie` (copied from a signed-in browser) and, when it's a signed-in session, uses it from now on.
+    fn sign_in(&self, _cookie: &str) -> Result<(Credentials, Account), SourceError> {
+        Err(SourceError::Service("not offered by this source".into()))
+    }
+
+    /// Uses a session kept from before (no request is made), or none: signed out.
+    fn use_credentials(&self, _credentials: Option<Credentials>) {}
+
+    /// Who the session in use belongs to; an error when it's signed out or no longer valid.
+    fn account(&self) -> Result<Account, SourceError> {
+        Err(SourceError::Service("not offered by this source".into()))
+    }
+
+    /// The account's liked songs (signed in).
+    fn liked_songs(&self) -> Result<Collection, SourceError> {
+        Err(SourceError::Service("not offered by this source".into()))
+    }
+
+    /// The playlists in the account's library (signed in).
+    fn library_playlists(&self) -> Result<Vec<Card>, SourceError> {
         Err(SourceError::Service("not offered by this source".into()))
     }
 

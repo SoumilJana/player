@@ -1,11 +1,14 @@
 // No console window behind the app in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod browse;
 mod covers;
 mod import;
 mod library;
 mod media;
+#[cfg(windows)]
+mod webview;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -184,6 +187,7 @@ fn main() -> Result<(), slint::PlatformError> {
     APP.with(|a| *a.borrow_mut() = Some(Rc::clone(&app)));
     wire_window(&app);
     import::wire(&app);
+    account::wire(&app);
     browse::wire(&app);
     wire_tray(&app);
     library::start(&app);
@@ -198,6 +202,14 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::Timer::single_shot(Duration::from_millis(50), || with_app(start_media));
     start_timer(&app);
     refresh(&app);
+
+    // For testing the sign-in window inside the real app (it once crashed there, and not in a standalone example):
+    // `MOTE_TEST_SIGNIN=1` opens it three seconds after start, with the profile open.
+    if std::env::var_os("MOTE_TEST_SIGNIN").is_some() {
+        slint::Timer::single_shot(Duration::from_secs(3), || {
+            with_app(account::open_sign_in_window)
+        });
+    }
 
     // For measuring (RULES B1): `MOTE_AUTOPLAY="a search"` plays the results on repeat with the window hidden.
     if let Ok(query) = std::env::var("MOTE_AUTOPLAY") {

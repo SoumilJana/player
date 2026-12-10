@@ -602,6 +602,19 @@ export component MainWindow inherits Window {
     callback open-settings();
     callback set-quality(int);
     callback set-autoplay(bool);
+    // YouTube Music sign-in (Settings)
+    in property <bool> yt-signed-in;
+    in property <string> yt-account;        // "Name · e-mail"
+    in property <string> yt-status;
+    in property <bool> yt-busy;
+    in-out property <string> yt-cookie;
+    in property <bool> yt-google;            // the "Sign in with Google" window is offered (Windows)
+    in-out property <bool> yt-advanced;      // the paste-a-cookie way is shown
+    callback yt-sign-in-google();
+    callback yt-sign-in(string);
+    callback yt-sign-out();
+    callback yt-open-site();
+    callback yt-bring();
     callback clear-history();
     callback compact-library();
     callback clear-covers();
@@ -884,6 +897,11 @@ export component MainWindow inherits Window {
                     text: "Choose a folder…";
                     enabled: root.import-state != 1 && root.import-state != 2;
                     clicked => { root.import-folder(); }
+                }
+                if root.yt-signed-in: Button {
+                    text: "From my YouTube Music account";
+                    enabled: root.import-state != 1 && root.import-state != 2;
+                    clicked => { root.yt-bring(); }
                 }
                 Text {
                     text: "Spotify's data download (zip), Google Takeout, Apple Music's Library.xml or an exported playlist, or a CSV.";
@@ -1186,12 +1204,81 @@ export component MainWindow inherits Window {
                             Chip { text: "Low"; on: root.quality == 3; clicked => { root.set-quality(3); } }
                         }
                         Text {
-                            text: "Auto plays the best stream your network keeps up with: lower when it slows down, so the music never stops, and back up when it recovers. High is the best stream YouTube Music gives without an account (about 130–160 kbps Opus); Normal is about 70 kbps, half the data; Low about 50 kbps, for slow or metered connections. 256 kbps needs a Premium account signed in, which comes later.";
+                            text: "Auto plays the best stream your network keeps up with: lower when it slows down, so the music never stops, and back up when it recovers. High is the best stream YouTube Music gives without an account (about 130–160 kbps Opus); Normal is about 70 kbps, half the data; Low about 50 kbps, for slow or metered connections. 256 kbps needs Premium; streams are always fetched signed out for now.";
                             color: Theme.dim;
                             font-size: 12px;
                             wrap: word-wrap;
                         }
                         Text { text: root.quality-now; color: Theme.text; font-size: 12px; }
+                    }
+                }
+
+                Text { text: "YouTube Music account"; color: Theme.text; font-size: 18px; font-weight: 700; }
+                Card {
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        if root.yt-signed-in: HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: root.yt-account == "" ? "Signed in" : "Signed in as " + root.yt-account;
+                                color: Theme.text;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            VerticalLayout { alignment: center; Chip { text: "Bring over my likes and playlists"; on: true; clicked => { root.yt-bring(); } } }
+                            VerticalLayout { alignment: center; Chip { text: "Sign out"; clicked => { root.yt-sign-out(); } } }
+                        }
+                        if !root.yt-signed-in: Text {
+                            text: "Optional. Signed in, Home is your own and your likes and playlists can be brought over. Streams stay signed out. You sign in on Google's own page, in a window that closes by itself: Mote never sees your password, only the YouTube Music session it gives. That session is kept only in this profile's folder and sent only to music.youtube.com; Sign out deletes it.";
+                            color: Theme.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if !root.yt-signed-in && root.yt-google: HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: "Sign in with Google";
+                                enabled: !root.yt-busy;
+                                clicked => { root.yt-sign-in-google(); }
+                            }
+                        }
+                        if !root.yt-signed-in && root.yt-google: HorizontalLayout {
+                            alignment: start;
+                            Chip {
+                                text: root.yt-advanced ? "Advanced ▾" : "Advanced ▸";
+                                on: root.yt-advanced;
+                                clicked => { root.yt-advanced = !root.yt-advanced; }
+                            }
+                        }
+                        if !root.yt-signed-in && (root.yt-advanced || !root.yt-google): Text {
+                            text: "If Google won't sign in in the window, paste the cookie of a signed-in browser instead: open music.youtube.com there, press F12, open Network and reload; click a request named \"browse\"; under Request Headers, copy the whole value of \"cookie\" and paste it here. Signing out in that browser ends the session too.";
+                            color: Theme.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if !root.yt-signed-in && (root.yt-advanced || !root.yt-google): HorizontalLayout {
+                            spacing: 8px;
+                            cookie-box := LineEdit {
+                                input-type: password;
+                                text <=> root.yt-cookie;
+                                placeholder-text: "Paste the cookie here";
+                                enabled: !root.yt-busy;
+                                accepted => { root.yt-sign-in(self.text); }
+                            }
+                            Button {
+                                text: "Sign in";
+                                enabled: !root.yt-busy && root.yt-cookie != "";
+                                clicked => { root.yt-sign-in(root.yt-cookie); }
+                            }
+                            Button {
+                                text: "Open music.youtube.com";
+                                clicked => { root.yt-open-site(); }
+                            }
+                        }
+                        if root.yt-status != "": Text { text: root.yt-status; color: Theme.text; font-size: 12px; wrap: word-wrap; }
                     }
                 }
 

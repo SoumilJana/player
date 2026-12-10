@@ -34,7 +34,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay; 3d links and export files from other apps); 3e next |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay; 3d links and export files from other apps; 3e.1 YouTube Music sign-in); 3e.2 next |
 | 4. Design | A big UI phase: a cool, polished look in the spirit of Prism and Spotify (cover rows, rich now playing, album-colour themes, motion) | ⚪ |
 | 5. Lyrics | Synced word-by-word lyrics | ⚪ |
 | 6. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
@@ -233,6 +233,58 @@ Phase 3 is split in parts: **3a** profiles, library and audio quality (done); **
 cache); **3c** autoplay (similar songs when the queue ends); **3d** bringing your music from other apps (playlist links and
 export files, with a review of the matches); **3e** optional sign-in, last. Signed-out comes first so nothing
 needs an account.
+
+**What was done (3e.1, 2026-12-10): signing in to YouTube Music (optional)**
+- **Settings → YouTube Music account → "Sign in with Google".** A window opens on Google's own sign-in page
+  (continuing to music.youtube.com), like Prism's `LoginScreen.kt`. Mote never sees the password. Once
+  music.youtube.com's cookies include `SAPISID`, they are read from WebView2's cookie manager (which includes the
+  HttpOnly ones), the window closes by itself, Mote checks the session with YouTube Music's account menu and shows
+  who it belongs to. If Google has gone to another page signed in (youtube.com's home), the window is sent to Music
+  twice at most so its session cookies get set (Prism does the same).
+- **Advanced (collapsed): paste a cookie.** The first way I built, kept as a fallback if Google blocks the embedded
+  sign-in: copy the `cookie` header of a request your signed-in browser sends to music.youtube.com (F12 → Network →
+  a `browse` request). A cookie without its `SAPISID` part is refused at once. Where there is no WebView2 (macOS,
+  Linux for now) this is the only way and is shown open.
+- **The window:** the system's WebView2 through `wry` and `tao` (Windows only; Windows 11 has the runtime), on its
+  own thread with its own event loop, made when you click and gone when it closes: nothing runs afterwards
+  (RULES B1). It sends a plain Chrome user agent, since Google refuses agents that say they are an embedded view
+  (Prism strips `; wv` for the same reason). Its browsing data (Google's own sign-in) is in the profile's
+  `webview` folder; **Sign out deletes it** along with the saved cookie, retried for a few seconds because the
+  browser process lets go of its files a moment after the window closes.
+- **Signed in:** requests carry the cookie and a `SAPISIDHASH` header (Prism's and ytmusicapi's scheme), and a brand
+  account's id; if YouTube refuses that as "invalid argument", Mote retries without the brand delegation, as Prism
+  does. **Home is your own.** "Bring over my likes and playlists" reads Liked music and every library playlist and
+  offers them in the 3d.2 chooser; their songs are known by id, so nothing is searched.
+- **What stays signed out:** searches (signed in, YouTube keeps each in the account's history; Prism sends them
+  signed out too), the import's lookups, and streams (Phase 3's "signed out first"). A page that's "not found" for
+  the account is asked again signed out (Prism #18).
+- **Where the cookie lives:** only `profiles/<id>/youtube-account.json` (RULES B3), sent only to music.youtube.com.
+  Sign out deletes it. It never shows in logs: `Credentials` prints "<N characters, hidden>".
+- **Changed after the first check-in (2026-12-10):** the first build only had the pasted cookie ("system browser +
+  cookie paste first", as the plan said). **Why changed:** pasting a cookie from DevTools is not something to ask of
+  most listeners, and Prism signs in with a one-click window. The window costs 0.3 MB (21.5 → 21.8 MB) and, signed
+  out, nothing at run time. **Not changed:** the saved session is the same file, so everything after sign-in
+  works as before.
+- **Planned vs. done:** the plan's 3e had YouTube Music and Spotify together. **Changed:** split into 3e.1 (YouTube
+  Music) and 3e.2 (Spotify, through the listener's own developer app). **Why:** they share nothing, and the Spotify
+  sign-in Prism uses now takes the web player's token, which is against Spotify's terms; RULES B4's way (own
+  developer app, PKCE) is its own piece of work. **Also changed:** the Phase 3 note said the sign-in would be
+  forgotten after one import; it's kept, since "your own Home" needs it. Only the first Google account in a browser
+  (`authuser` 0) is used for now.
+- **Bug found by the user, fixed:** the first build of the window crashed Mote (access violation `c0000005`) when
+  "Sign in with Google" was clicked. `tao` and Slint's `winit` both register the Windows window class named
+  "Window Class"; the second to register got the first's window procedure. **Fix:** the sign-in window has its own
+  class, `MoteSignIn`. **Why my check missed it:** I tested the window in a standalone example, where Slint's window
+  doesn't exist, so there was no second class to clash with. It is now tested inside the real app: `MOTE_TEST_SIGNIN=1`
+  opens the window three seconds after start (like `MOTE_AUTOPLAY`, for tests only), and the app stayed up with the
+  window open.
+- **Checked:** the window opens by itself on Windows (its title seen from outside, WebView2 started) and stays open
+  while nobody signs in; I can't sign in for you, so the cookie reading and the close are for you to check. 3 new tests (the `SAPISIDHASH` against a hash worked out apart, reading a pasted cookie, the library
+  filter, keeping and deleting the sign-in, the cookie hidden from debug output). Live: a cookie without `SAPISID` is
+  refused in 14 µs; a made-up one in 1.3 s ("answered as signed out"); searching and matching still work signed out
+  (9 of 10 sure, as before). **A real sign-in can only be checked by you in the app:** the cookie is a password, so
+  it never goes through this chat. 77 tests; clippy clean. Program 21.8 MB (+0.5 MB in 3e.1: signing, the account file, the WebView2 window).
+- **Checked in the app** by the user (2026-12-10), after the window-class fix above.
 
 **What was done (3d.2, 2026-12-10): bringing your music, from export files**
 - **"Choose export files…" or "Choose a folder…"** on the Bring music page. Mote lists every playlist it finds, all
@@ -447,8 +499,9 @@ quality that follows the network, at the same ~60 MB and well under 0.1% CPU in 
 browsing (search tabs, album, artist and playlist pages, Home, Explore, song radio, a cover cache), and 3c added
 autoplay, so the music keeps going when the queue ends. 3d.1 brings playlists over from YouTube Music, Spotify and
 Apple Music by pasting a link: 89–100% of songs matched for sure in tests, in seconds. 3d.2 reads their export files
-too (Spotify's data download, Google Takeout, Apple Music's library, CSVs), liked songs included. Next up: **3e**,
-optional sign-in.
+too (Spotify's data download, Google Takeout, Apple Music's library, CSVs), liked songs included. 3e.1 adds an
+optional YouTube Music sign-in: your own Home, and your likes and playlists brought over. Next up: **3e.2**, Spotify
+through your own developer app.
 
 ---
 

@@ -6,7 +6,7 @@ Format: date · what was done · decisions made · what's left open.
 
 ---
 
-## Session 5 · 2026-12-10: Phase 3c autoplay, 3d links and export files from other apps
+## Session 5 · 2026-12-10: Phase 3c autoplay, 3d links and export files, 3e.1 YouTube Music sign-in
 
 ### Done
 - **3c autoplay (done, checked in the app by the user):**
@@ -75,6 +75,43 @@ Format: date · what was done · decisions made · what's left open.
   - *Checked:* 5 new tests; live over a sample folder (Prism's Spotify fixtures, a Takeout CSV, an Exportify CSV): 4
     lists, 10 songs, 9 sure in 4.6 s, the made-up id not found. 74 tests; clippy clean; 21.3 MB.
 
+- **Pushed** 3d.2 (`e4f8304`).
+- **3e.1 YouTube Music sign-in (checked in the app):**
+  - *Planned:* 3e as one step, YouTube Music and Spotify sign-in; "system browser + cookie paste first".
+  - *Done:* cookie paste in Settings (`account.rs` in the app; `store/account.rs` keeps it in the profile folder,
+    deletes it on sign-out). `innertube.rs` signs requests (`SAPISIDHASH` via `sha1_smol`, `X-Goog-AuthUser`, the
+    brand account's `onBehalfOfUser`, a retry without it on HTTP 400) and has `post_anonymous`. New `MusicSource`
+    calls: `sign_in`, `use_credentials`, `account`, `liked_songs` (VLLM), `library_playlists`
+    (FEmusic_liked_playlists, 25 at a time). Home reloads on sign-in or out; "From my YouTube Music account" fills
+    the 3d.2 chooser.
+  - *Changed after the first look (same session):* the sign-in is now a "Sign in with Google" button: a WebView2
+    window (`crates/app/src/webview.rs`, `wry` 0.58 + `tao` 0.38, Windows only) on Google's sign-in page continuing to
+    music.youtube.com; each page load it asks WebView2's cookie manager for music.youtube.com's cookies, and with
+    `SAPISID` among them it closes and signs in as a pasted cookie would. A cookie paste box stays under a
+    collapsed "Advanced", and is the only way where there's no window. Sign out also deletes the window's `webview`
+    folder. *Why:* the plan said "cookie paste first, embedded webview later"; pasting from DevTools is too much to
+    ask of a listener, and Prism uses a window. *Cost:* 0.3 MB; the window exists only while signing in. *Guards:*
+    one window at a time; a window finishing after a profile switch is dropped (and its folder cleared). *Not
+    checked here:* a real sign-in (only the window opening).
+  - *Bug, found by the user:* the sign-in window crashed Mote (`c0000005`). `tao` and Slint's `winit` both register
+    the window class "Window Class"; the second got the first's window procedure. Fixed with
+    `.with_window_classname("MoteSignIn")`. *Why my test missed it:* I only ran the window in a standalone example,
+    with no Slint window to clash with. *Lesson:* a feature that adds a second windowing library has to be tested in the
+    real app. `MOTE_TEST_SIGNIN=1` now opens the window three seconds after start; the app stayed up with it open.
+  - *Changed, and why:* split into 3e.1 / 3e.2. Spotify goes through the listener's own developer app (RULES B4), not
+    Prism's newer web-player-token sign-in (against Spotify's terms; the same private-token route was refused earlier
+    this session). The sign-in is kept, not forgotten after one import as the Phase 3 note said: "your own Home"
+    needs it.
+  - *Fixed before handing over (a review):* switching profiles kept the last one's Home and its lists on the Bring
+    music page (one could be saved into the other's library): Home now reloads on every profile change and the
+    import is reset when a profile closes. A sign-in check that meets a 5xx or a rate limit no longer counts the
+    session as ended (only "signed out", 401, 403 do).
+  - *Kept signed out, after Prism:* searches (YouTube keeps signed-in searches in the account's history), the
+    import's `get_queue` lookups, streams; a 404 page is asked again signed out.
+  - *Checked:* 3 new tests; live refusals (no SAPISID: 14 µs; made-up: 1.3 s). A real sign-in can't be tested from
+    here (the cookie never goes through the chat): `examples/account.rs` reads it from `MOTE_COOKIE` for a check by
+    hand. 77 tests; clippy clean; 21.8 MB.
+
 ### Decisions
 - Top up at ≤ 2 songs left (Prism's threshold), 25 songs a batch.
 - Lists found in files start ticked; a liked list goes into Liked songs rather than a playlist of its own.
@@ -90,6 +127,16 @@ Format: date · what was done · decisions made · what's left open.
       and open the playlist; paste a link into the search box.
 - [x] 3d.2: export files (built, session 5).
 - [x] Check 3d.2 in the app (done; two fixes).
+- [x] Check 3e.1 in the app (done): "Sign in with Google" (the window closes by itself, name shows; if Google refuses, say
+      so: that's what Advanced is for), also the pasted cookie under Advanced, Home is your own, bring over likes and
+      playlists, sign out (the file goes, Home goes back to signed out). Switch from a signed-in profile to
+      another while on Home: Home and Bring music must show nothing of the first one's.
+- [ ] Liked music over 5,000 songs, or with a part that fails to load, shows as if complete (Prism returns a
+      `complete` flag): say so in the chooser.
+- [ ] 3e.2: Spotify through the listener's own developer app (PKCE, loopback); read Prism's `SpotifyAuth.kt`,
+      `LoopbackReceiver.kt` first.
+- [ ] Sign-in: a second Google account in the same browser (`authuser` 1+), and keeping the cookie in the system's
+      keychain (DPAPI, Keychain, Secret Service) rather than a plain file.
 - [ ] Linux: `rfd` uses the desktop portal there; check the picker when the Linux build is tried by hand.
 - [ ] 3e: sign-in.
 - [ ] Search results: read the explicit badge, so the matcher can prefer the explicit twin as Prism does.

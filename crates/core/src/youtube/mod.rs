@@ -13,8 +13,8 @@ use std::sync::Mutex;
 use serde_json::json;
 
 use crate::music::{
-    Artist, Collection, Item, MusicSource, Page, Quality, Radio, SearchKind, Song, SourceError,
-    Stream,
+    Account, Artist, Card, Collection, Credentials, Item, MusicSource, Page, Quality, Radio,
+    SearchKind, Song, SourceError, Stream,
 };
 
 pub use player::{AudioChoice, pick_audio};
@@ -23,7 +23,23 @@ pub use player::{AudioChoice, pick_audio};
 pub const VISIONOS_USER_AGENT: &str =
     "com.google.visionos.youtube/1.02(RealityDevice14,1; U; CPU visionOS 25_6_0 like Mac OS X; US)";
 
-/// The YouTube Music source. Signed out for now; signing in comes in Phase 3.
+/// What was pasted, as a `Cookie` header: a leading "cookie:", quotes and line breaks dropped.
+pub fn clean_cookie(pasted: &str) -> String {
+    let t = pasted.trim();
+    let t = t
+        .get(..7)
+        .filter(|p| p.eq_ignore_ascii_case("cookie:"))
+        .map_or(t, |_| &t[7..]);
+    t.split(['\r', '\n'])
+        .map(str::trim)
+        .collect::<String>()
+        .trim()
+        .trim_matches('"')
+        .to_owned()
+}
+
+/// The YouTube Music source: signed out, or signed in with cookies from the listener's browser (Phase 3e). Streams
+/// are always resolved signed out.
 pub struct YouTubeMusic {
     api: innertube::InnerTube,
     player: Mutex<player::Resolver>,
@@ -66,7 +82,10 @@ impl YouTubeMusic {
     /// One `get_queue`. A single unknown id fails the whole answer (404): then each half is asked on its own, down
     /// to the id at fault, which is left out. A network failure stops it.
     fn songs_part(&self, ids: &[String], out: &mut Vec<Song>) -> Result<(), SourceError> {
-        match self.api.post("music/get_queue", json!({ "videoIds": ids })) {
+        match self
+            .api
+            .post_anonymous("music/get_queue", json!({ "videoIds": ids }))
+        {
             Ok(answer) => {
                 out.extend(parse::queue_songs(&answer));
                 Ok(())
@@ -80,6 +99,25 @@ impl YouTubeMusic {
             Err(e) => Err(e),
         }
     }
+
+    /// A `browse`, signed in when we are. Signed in, a public page can be "not found" for the account while it opens
+    /// signed out (Prism #18), so a 404 is asked again without it; the account's own pages stay refused that way.
+    fn browse(&self, body: serde_json::Value) -> Result<serde_json::Value, SourceError> {
+        match self.api.post("browse", body.clone()) {
+            Err(SourceError::Service(m)) if m.contains("404") && self.api.signed_in() => self
+                .api
+                .post_anonymous("browse", body)
+                .map_err(|_| SourceError::Service(m)),
+            other => other,
+        }
+    }
+}
+
+/// Library cards that aren't playlists to bring over: "New playlist", Liked music (brought over as liked songs) and
+/// Episodes for later.
+fn library_playlist(c: &Card) -> bool {
+    let id = c.id.strip_prefix("VL").unwrap_or(&c.id);
+    !matches!(id, "LM" | "SE" | "") && !id.starts_with("FEmusic")
 }
 
 impl MusicSource for YouTubeMusic {
@@ -99,7 +137,8 @@ impl MusicSource for YouTubeMusic {
         if query.is_empty() {
             return Ok(Vec::new());
         }
-        let answer = self.api.post(
+        // Signed out even when signed in, as Prism asks: YouTube would keep each search in the account's history.
+        let answer = self.api.post_anonymous(
             "search",
             json!({ "query": query, "params": search_params(kind) }),
         )?;
@@ -107,7 +146,7 @@ impl MusicSource for YouTubeMusic {
     }
 
     fn collection(&self, id: &str) -> Result<Collection, SourceError> {
-        let page = self.api.post("browse", json!({ "browseId": id }))?;
+        let page = self.browse(json!({ "browseId": id }))?;
         let mut c = parse::collection(&page, id)
             .ok_or_else(|| SourceError::Service("this page couldn't be read".into()))?;
         // A long playlist comes 100 songs at a time. A part that fails stops here: the songs so far still show.
@@ -138,7 +177,7 @@ impl MusicSource for YouTubeMusic {
         if let Some(p) = params {
             body["params"] = p.into();
         }
-        let (mut page, mut more) = parse::page(&self.api.post("browse", body)?);
+        let (mut page, mut more) = parse::page(&self.browse(body)?);
         // Home comes in parts, a few shelves each: a few parts make a page worth scrolling.
         let mut parts = 1;
         while let Some(token) = more.take()
@@ -199,9 +238,93 @@ impl MusicSource for YouTubeMusic {
     }
 
     fn artist(&self, id: &str) -> Result<Artist, SourceError> {
-        let page = self.api.post("browse", json!({ "browseId": id }))?;
+        let page = self.browse(json!({ "browseId": id }))?;
         parse::artist(&page, id)
             .ok_or_else(|| SourceError::Service("this page couldn't be read".into()))
+    }
+
+    fn sign_in(&self, cookie: &str) -> Result<(Credentials, Account), SourceError> {
+        let cookie = clean_cookie(cookie);
+        if innertube::authorization(&cookie, 0).is_none() {
+            return Err(SourceError::Service(
+                "that isn't a signed-in music.youtube.com cookie (it has no SAPISID): copy the whole cookie header of a request to music.youtube.com".into(),
+            ));
+        }
+        let before = self.api.credentials();
+        let data_sync_id = self.api.data_sync_id(&cookie)?;
+        let credentials = Credentials {
+            cookie,
+            auth_user: 0,
+            data_sync_id,
+        };
+        self.api.set_credentials(Some(credentials.clone()));
+        match self.account() {
+            Ok(account) => Ok((credentials, account)),
+            Err(e) => {
+                self.api.set_credentials(before);
+                Err(e)
+            }
+        }
+    }
+
+    fn use_credentials(&self, credentials: Option<Credentials>) {
+        if self.api.credentials() != credentials {
+            self.api.set_credentials(credentials);
+        }
+    }
+
+    fn account(&self) -> Result<Account, SourceError> {
+        if !self.api.signed_in() {
+            return Err(SourceError::Service("signed out".into()));
+        }
+        let answer = self.api.post("account/account_menu", json!({}))?;
+        let (name, email, photo) = parse::account(&answer).ok_or_else(|| {
+            SourceError::Service(
+                "YouTube Music answered as signed out: the cookie has expired or its browser signed out".into(),
+            )
+        })?;
+        Ok(Account { name, email, photo })
+    }
+
+    fn liked_songs(&self) -> Result<Collection, SourceError> {
+        // The account's "Liked music" playlist; it comes 100 at a time like any long one.
+        let mut c = self.collection("VLLM")?;
+        c.title = "Liked music".into();
+        Ok(c)
+    }
+
+    fn library_playlists(&self) -> Result<Vec<Card>, SourceError> {
+        let (mut items, mut more) = parse::library_items(
+            &self
+                .api
+                .post("browse", json!({ "browseId": "FEmusic_liked_playlists" }))?,
+        );
+        // They come 25 at a time.
+        let mut parts = 1;
+        while let Some(token) = more.take()
+            && parts < MAX_PARTS
+        {
+            let Ok(answer) = self.api.post("browse", json!({ "continuation": token })) else {
+                break;
+            };
+            let (next, after) = parse::library_items(&answer);
+            if next.is_empty() {
+                break;
+            }
+            items.extend(next);
+            more = after;
+            parts += 1;
+        }
+        let mut seen = HashSet::new();
+        Ok(items
+            .into_iter()
+            .filter_map(|i| match i {
+                Item::Playlist(c) => Some(c),
+                _ => None,
+            })
+            .filter(library_playlist)
+            .filter(|c| seen.insert(c.id.clone()))
+            .collect())
     }
 
     fn stream(&self, song_id: &str, quality: Quality) -> Result<Stream, SourceError> {
@@ -217,5 +340,38 @@ impl MusicSource for YouTubeMusic {
 
     fn forget_stream(&self, song_id: &str) {
         self.resolver().forget(song_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_a_pasted_cookie_header() {
+        assert_eq!(
+            clean_cookie(
+                "cookie: A=1; SAPISID=x
+"
+            ),
+            "A=1; SAPISID=x"
+        );
+        assert_eq!(clean_cookie("\"A=1; SAPISID=x\""), "A=1; SAPISID=x");
+        assert_eq!(
+            clean_cookie(
+                "A=1; SAPI
+SID=x"
+            ),
+            "A=1; SAPISID=x"
+        );
+        let c = |id: &str| Card {
+            id: id.into(),
+            title: String::new(),
+            subtitle: String::new(),
+            thumbnail: None,
+        };
+        assert!(library_playlist(&c("VLPLabc")));
+        assert!(!library_playlist(&c("VLLM")));
+        assert!(!library_playlist(&c("VLSE")));
     }
 }

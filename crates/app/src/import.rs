@@ -159,6 +159,16 @@ fn begin(app: &Rc<App>) -> u64 {
     RUN.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// Forgets the import in progress (the profile is closing: its lists mustn't go into the next one's library).
+pub fn reset(app: &App) {
+    RUN.fetch_add(1, Ordering::Relaxed);
+    *app.import.borrow_mut() = None;
+    app.import_found.borrow_mut().clear();
+    app.import_model.set_vec(Vec::new());
+    app.import_lists_model.set_vec(Vec::new());
+    set_status(app, WAITING, "");
+}
+
 /// On another thread: updates go back to the window only while this is still the latest import.
 fn on_ui(run: u64, f: impl FnOnce(&Rc<App>) + Send + 'static) {
     let _ = slint::invoke_from_event_loop(move || {
@@ -211,29 +221,107 @@ fn read_files(app: &Rc<App>, paths: Vec<PathBuf>) {
     spawn(app, move || {
         let found = files::read_paths(&paths);
         on_ui(run, move |app| {
-            if found.playlists.is_empty() {
-                let mut text = "No playlists or liked songs were found in that. Mote reads Spotify's data download, Google Takeout's YouTube Music playlists, Apple Music's Library.xml or an exported playlist, and CSV files with title and artist columns.".to_owned();
-                if !found.skipped.is_empty() {
-                    text.push_str(&format!(" Passed over: {}.", shorten(&found.skipped)));
-                }
-                set_status(app, WAITING, text);
-                return;
-            }
-            let lists = found.playlists.len();
-            let songs: usize = found.playlists.iter().map(|p| p.tracks.len()).sum();
-            let mut text = format!(
-                "Found {lists} list{} with {songs} songs. Untick any you don't want, then bring them over.",
-                if lists == 1 { "" } else { "s" }
+            let note = (!found.skipped.is_empty())
+                .then(|| format!(" Passed over: {}.", shorten(&found.skipped)));
+            offer(
+                app,
+                found.playlists,
+                note,
+                "No playlists or liked songs were found in that. Mote reads Spotify's data download, Google Takeout's YouTube Music playlists, Apple Music's Library.xml or an exported playlist, and CSV files with title and artist columns.",
             );
-            if !found.skipped.is_empty() {
-                text.push_str(&format!(" Passed over: {}.", shorten(&found.skipped)));
-            }
-            *app.import_found.borrow_mut() =
-                found.playlists.into_iter().map(|p| (p, true)).collect();
-            set_status(app, CHOOSING, text);
-            show_found(app);
         });
     });
+}
+
+/// The signed-in account's liked songs and library playlists, offered like a download's lists. Their songs are known
+/// by id, so nothing needs searching.
+pub fn bring_account(app: &Rc<App>) {
+    app.window.set_page(PAGE);
+    let run = begin(app);
+    set_status(app, READING, "Reading your YouTube Music library…");
+    let source = Arc::clone(&app.source);
+    spawn(app, move || {
+        let tracks = |songs: Vec<Song>| -> Vec<Track> {
+            songs
+                .into_iter()
+                .map(|s| Track {
+                    title: s.title,
+                    artist: s.artists,
+                    album: s.album,
+                    duration_secs: s.duration_secs,
+                    youtube_id: Some(s.id),
+                    thumbnail: s.thumbnail,
+                })
+                .collect()
+        };
+        let list = |title: String, songs: Vec<Song>, liked: bool| Playlist {
+            from: links::Service::YouTubeMusic,
+            title,
+            by: String::new(),
+            tracks: tracks(songs),
+            listed_of: None,
+            cut_short: false,
+            liked,
+        };
+        let mut lists = Vec::new();
+        let mut failed = Vec::new();
+        match source.liked_songs() {
+            Ok(c) => lists.push(list("Liked music".into(), c.songs, true)),
+            Err(e) => failed.push(format!("Liked music ({e})")),
+        }
+        let cards = match source.library_playlists() {
+            Ok(cards) => cards,
+            Err(e) => {
+                failed.push(format!("your playlists ({e})"));
+                Vec::new()
+            }
+        };
+        let total = cards.len();
+        for (n, card) in cards.into_iter().enumerate() {
+            on_ui(run, move |app| {
+                app.window.set_import_status(
+                    format!(
+                        "Reading your YouTube Music library: playlist {} of {total}…",
+                        n + 1
+                    )
+                    .into(),
+                );
+            });
+            match source.collection(&card.id) {
+                Ok(c) => lists.push(list(card.title, c.songs, false)),
+                Err(_) => failed.push(card.title),
+            }
+        }
+        on_ui(run, move |app| {
+            let note =
+                (!failed.is_empty()).then(|| format!(" Couldn't read: {}.", shorten(&failed)));
+            offer(
+                app,
+                lists,
+                note,
+                "Nothing was found in your YouTube Music library.",
+            );
+        });
+    });
+}
+
+/// Lists found (in files or the account) to choose from; `note` is added to the line above them.
+fn offer(app: &Rc<App>, mut found: Vec<Playlist>, note: Option<String>, none: &str) {
+    found.retain(|p| !p.tracks.is_empty());
+    if found.is_empty() {
+        set_status(app, WAITING, format!("{none}{}", note.unwrap_or_default()));
+        return;
+    }
+    let lists = found.len();
+    let songs: usize = found.iter().map(|p| p.tracks.len()).sum();
+    let text = format!(
+        "Found {lists} list{} with {songs} songs. Untick any you don't want, then bring them over.{}",
+        if lists == 1 { "" } else { "s" },
+        note.unwrap_or_default()
+    );
+    *app.import_found.borrow_mut() = found.into_iter().map(|p| (p, true)).collect();
+    set_status(app, CHOOSING, text);
+    show_found(app);
 }
 
 /// A few names, then how many more.

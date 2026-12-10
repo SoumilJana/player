@@ -308,6 +308,34 @@ pub(super) fn shelves(page: &Value) -> Vec<Shelf> {
     out
 }
 
+/// The cards and rows of a library page (the account's playlists) or one of its later parts, and the token for the
+/// next part: older answers carry `nextContinuationData`, newer ones a `continuationCommand` (Prism's `libraryItems`).
+pub(super) fn library_items(answer: &Value) -> (Vec<Item>, Option<String>) {
+    let mut found = Vec::new();
+    find_all(answer, "musicTwoRowItemRenderer", &mut found);
+    let mut items: Vec<Item> = found.into_iter().filter_map(card).collect();
+    let mut rows = Vec::new();
+    find_all(answer, "musicResponsiveListItemRenderer", &mut rows);
+    items.extend(rows.into_iter().filter_map(row));
+    let token = find(answer, "nextContinuationData")
+        .and_then(|c| c.get("continuation"))
+        .or_else(|| find(answer, "continuationCommand").and_then(|c| c.get("token")))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    (items, token)
+}
+
+/// The signed-in account's name, e-mail (or handle) and picture, from `account/account_menu`.
+pub(super) fn account(answer: &Value) -> Option<(String, String, Option<String>)> {
+    let h = find(answer, "activeAccountHeaderRenderer")?;
+    let name = text(h.get("accountName"));
+    let mut email = text(h.get("email"));
+    if email.is_empty() {
+        email = text(h.get("channelHandle"));
+    }
+    Some((name, email, thumbnail(h.get("accountPhoto"))))
+}
+
 /// A page of shelves (Home, Explore, a mood…), its title, and the token for its next part.
 pub(super) fn page(answer: &Value) -> (Page, Option<String>) {
     let title = find(answer, "musicHeaderRenderer")
