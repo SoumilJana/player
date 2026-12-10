@@ -143,6 +143,21 @@ impl Queue {
         Some(entry)
     }
 
+    /// Takes out every song but the one playing, which carries on; with nothing current, empties the queue.
+    pub fn clear_others(&mut self) {
+        match self.entries.get(self.pos).cloned() {
+            Some(current) => {
+                self.unshuffled = vec![current.uid];
+                self.entries = vec![current];
+            }
+            None => {
+                self.entries.clear();
+                self.unshuffled.clear();
+            }
+        }
+        self.pos = 0;
+    }
+
     /// Makes the song at `index` current.
     pub fn jump(&mut self, index: usize) -> bool {
         if index < self.entries.len() {
@@ -252,6 +267,21 @@ mod tests {
 
     fn songs(ids: &[&str]) -> Vec<Song> {
         ids.iter().map(|i| song(i)).collect()
+    }
+
+    #[test]
+    fn clear_keeps_only_the_song_playing() {
+        let mut q = Queue::new();
+        q.replace(songs(&["a", "b", "c"]), 1);
+        q.clear_others();
+        assert_eq!(ids(&q), ["b"]);
+        assert_eq!(q.position(), Some(0));
+        assert_eq!(q.following(), None);
+        q.add_last(song("d"));
+        assert_eq!(ids(&q), ["b", "d"]);
+        let mut empty = Queue::new();
+        empty.clear_others();
+        assert!(empty.is_empty());
     }
 
     #[test]

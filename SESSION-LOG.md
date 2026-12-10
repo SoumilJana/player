@@ -27,6 +27,31 @@ Format: date · what was done · decisions made · what's left open.
 - **Search fix:** ytmapi-rs failed a whole search when one row had an extra byline field ("jalebi"). We now send
   the request with ytmapi-rs but read the answer ourselves (`youtube/search.rs`), skipping only unreadable rows.
 - **Live search:** results come up 350 ms after typing pauses (2+ letters); out-of-date searches are skipped.
+- **Phase order changed (the user, 2026-12-10):** 3b split into four steps (3b.1 search tabs, album and artist
+  pages; 3b.2 playlist pages and song radio; 3b.3 Home and Explore; 3b.4 cover cache); autoplay moved in from
+  Phase 6 as **3c**, imports moved to 3d, sign-in stays last (3e). *Why:* autoplay is built on song radio (3b.2), so
+  it lands right after browsing; imports need the matcher, which can wait.
+- **Queue:** a "Clear" chip keeps only the song playing. Transport buttons centred on the play button (not yet
+  checked in the app: the build was blocked while Mote was open).
+- **3b.1 (done; core first, then the screens):**
+  - *Planned:* keep ytmapi-rs for sending requests and add browse calls beside it.
+  - *Done instead:* our own small InnerTube client (`youtube/innertube.rs`, the WEB_REMIX web client, signed out,
+    blocking reqwest) and our own reader (`youtube/parse.rs`, a port of Prism's `Parser.kt` rows, cards and shelves,
+    plus album, playlist and artist pages). ytmapi-rs and tokio are gone.
+  - *Why:* ytmapi-rs already failed one whole search over one odd row; it has no album, artist or radio calls we
+    could trust the same way; and it pulled in tokio for a single request. One client for all calls is less code
+    and fewer dependencies.
+  - *How we checked:* answers were captured live first (search tabs, an album, a playlist, an artist) and the reader
+    written against them; `examples/browse.rs` runs it live: "coldplay" gives 20 songs, 20 videos, 20 albums,
+    4 artists, 20 playlists; the album, a 43-song playlist and the artist page (8 shelves) each load in 0.4–0.6 s.
+  - *Learned:* signed out, album tracks have an empty artist column and no cover; the page's own header fills them in.
+  - *Screens:* search tabs as chips; a page view (album, playlist or artist) with Play, Shuffle and Back; artist
+    shelves as headings with songs and cards. Checked in the app: "coldplay" → Artists → Coldplay → Moon Music →
+    Play / Shuffle → Back → Back; Clear and the aligned transport checked too.
+  - *Snag:* the header chips seemed dead at first. It was the invisible window on the right of the screen again
+    (the same one as in Phase 3a), not Mote: with the window moved, every chip works.
+  - *Left for later, on purpose:* covers on pages wait for the cover cache (3b.4), so pages don't each download
+    pictures twice; station and mix cards are hidden until radio (3b.2).
 - Measured (release): playing minimized 0.056–0.070% CPU in quiet samples, 58–60 MB; startup 0.06–0.83 s; 21.9 MB.
   README Phase 3 entry with the "Compared with Phase 2" table.
 
@@ -38,9 +63,11 @@ Format: date · what was done · decisions made · what's left open.
 - The full 45-minute minimized run waits for the next big upgrade (the user's call).
 
 ### Open
-- [ ] 3b: Home, Explore, search tabs, album/artist/playlist pages, radio, a capped cover cache.
-- [ ] 3c: playlist links (YouTube Music, Spotify, Apple), export files, matcher and review, "Bring your music".
-- [ ] 3d: optional YouTube Music and Spotify sign-in.
+- [x] 3b.1: search tabs, album, playlist and artist pages, Back.
+- [ ] 3b.2 playlist pages done in 3b.1's page view; song radio left. 3b.3 Home and Explore. 3b.4 a capped cover cache.
+- [ ] 3c: autoplay (moved from Phase 6, 2026-12-10).
+- [ ] 3d: playlist links (YouTube Music, Spotify, Apple), export files, matcher and review, "Bring your music".
+- [ ] 3e: optional YouTube Music and Spotify sign-in.
 - [ ] Check the Normal fix in the app (it shows ~70 kbps).
 - [ ] A 45-minute minimized run after the next big upgrade.
 - [ ] Installers with the Mote name and icon (Phase 0); macOS menu-bar icon as a template image.

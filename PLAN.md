@@ -150,10 +150,10 @@ Each phase ends with a build that runs, plus a RULES checklist pass.
 | **0. Setup** | Rust toolchain, new repo, workspace, CI building an empty window for Win/Mac/Linux, RULES/PLAN in `docs/` | Installers for all three OSes come out of CI |
 | **1. Audio core** | Play a local file and a direct URL: Symphonia → cpal, seek, pause, volume, gapless; idle measurements | Plays for 1 hour minimized within B1 targets |
 | **2. MVP** | Search (ytmapi-rs) → stream (Prism resolver port) → play; queue; mini player + now playing; media keys; tray | **First usable app:** search a song and play it, controlled from the keyboard's media keys |
-| **3. Browse & library** | Local profile (on this computer only, no password); library DB (likes, playlists, history) with a size cap; Home, Explore, album/artist/playlist pages, radio, search tabs; audio quality Auto/High/Normal/Low; **easy switching**: paste a YouTube Music, Spotify or Apple Music playlist link, export files, matching with review; optional YouTube Music sign-in last | You switch from another app in a few minutes: your playlists and likes come over and play, and Home → album → play works signed out |
+| **3. Browse & library** | Local profile (on this computer only, no password); library DB (likes, playlists, history) with a size cap; Home, Explore, album/artist/playlist pages, radio, search tabs; autoplay; audio quality Auto/High/Normal/Low; **easy switching**: paste a YouTube Music, Spotify or Apple Music playlist link, export files, matching with review; optional YouTube Music sign-in last | You switch from another app in a few minutes: your playlists and likes come over and play, and Home → album → play works signed out |
 | **4. Lyrics & look** | Lyrics from all sources, synced and word-by-word; colours from the album art; themes | Lyrics follow the song within ±100 ms |
 | **5. Sound** | EQ, normalize, AutoEq, speed/pitch, crossfade, DJ mode | DSP chain costs < 0.5% CPU |
-| **6. Smart** | Mixes, autoplay, Replay/Rewind, Last.fm history import, backup (playlist imports moved to Phase 3) | Mixes come from your own history |
+| **6. Smart** | Mixes, Smart Shuffle, Replay/Rewind, Last.fm history import, backup (playlist imports and autoplay moved to Phase 3) | Mixes come from your own history |
 | **7. Offline** | Downloads, local music folders | Plays offline |
 | **8. Integrations** | Discord, Last.fm scrobbling, polish of OS integration | |
 | **9. Connect** | Cast/UPnP/remote/Together, only if each passes B1 | |
@@ -191,6 +191,22 @@ Rust is **not installed** yet. Phase 0 needs:
 1. **Visual Studio Build Tools** with the "Desktop development with C++" workload (Rust needs Microsoft's linker on Windows).
 2. **rustup**, the official Rust installer from rustup.rs, which installs `cargo` and `rustc`.
 3. An app name, so the repository and crate can be created.
+
+## Phase 3 parts (order set 2026-12-10)
+
+| Part | What | Done when |
+|---|---|---|
+| **3a** ✅ | Local profiles, library DB (likes, playlists, plays), audio quality with Auto, the name Mote | Done 2026-12-10 |
+| **3b.1** ✅ | Search tabs (Songs, Albums, Artists, Playlists, Videos); album and artist pages; a back button through pages | Search "coldplay" → artist → album → play |
+| **3b.2** | Playlist pages (any YouTube Music playlist, save to library); song radio ("Start radio") | A radio from any song plays on and on |
+| **3b.3** | Home and Explore: shelves, new releases, charts, moods and genres | Opening Mote shows music to play without searching |
+| **3b.4** | Cover cache on disk with a cap (200 MB, oldest first), shown on the Storage page | Covers load from disk the second time; the cap holds |
+| **3c** | Autoplay: when the queue ends, similar songs keep playing (YouTube's radio for the last songs); on by default, a switch in Settings | Music doesn't stop at the end of the queue |
+| **3d** | Bring your music: playlist links (YouTube Music, Spotify, Apple), export files, matching with review | A Spotify playlist link comes over in minutes |
+| **3e** | Optional sign-in: YouTube Music (and Spotify for imports) | Your own YouTube Music library and Home |
+
+Radio (3b.2) comes early because autoplay (3c) is built on it. Parsing is our own, on the raw answers (ytmapi-rs
+only sends the requests): one odd row must never fail a whole page (the "jalebi" search, 2026-12-10).
 
 ## Phase 3 decisions (2026-12-09)
 

@@ -1,6 +1,7 @@
 // No console window behind the app in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod browse;
 mod covers;
 mod library;
 mod media;
@@ -14,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mote_core::audio::{PlayState, Player};
-use mote_core::music::{MusicSource, Song};
+use mote_core::music::{Item, MusicSource, Song};
 use mote_core::queue::Repeat;
 use mote_core::session::{Session, SessionStatus};
 use mote_core::store::library::{Library, PlaylistInfo};
@@ -40,6 +41,14 @@ struct App {
     source: Arc<dyn MusicSource>,
     results: RefCell<Vec<Song>>,
     results_model: Rc<VecModel<SongRow>>,
+    /// The album, artist or playlist results of the tab shown.
+    cards: RefCell<Vec<Item>>,
+    cards_model: Rc<VecModel<CardRow>>,
+    // The page shown (browse.rs), what it lists, and the pages Back returns to.
+    view: RefCell<Option<browse::View>>,
+    detail: RefCell<Vec<browse::Entry>>,
+    detail_model: Rc<VecModel<DetailRow>>,
+    history: RefCell<Vec<browse::View>>,
     queue_model: Rc<VecModel<SongRow>>,
     /// The queue as last shown: its version and the current index.
     shown_queue: Cell<Option<(u64, Option<usize>)>>,
@@ -133,6 +142,12 @@ fn main() -> Result<(), slint::PlatformError> {
         source,
         results: RefCell::default(),
         results_model,
+        cards: RefCell::default(),
+        cards_model: Rc::new(VecModel::default()),
+        view: RefCell::default(),
+        detail: RefCell::default(),
+        detail_model: Rc::new(VecModel::default()),
+        history: RefCell::default(),
         queue_model,
         shown_queue: Cell::new(None),
         cover_for: RefCell::default(),
@@ -156,6 +171,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     APP.with(|a| *a.borrow_mut() = Some(Rc::clone(&app)));
     wire_window(&app);
+    browse::wire(&app);
     wire_tray(&app);
     library::start(&app);
 
@@ -251,6 +267,7 @@ fn wire_window(app: &Rc<App>) {
     w.on_previous(|| with_app(|app| app.session.previous()));
     w.on_seek(|secs| with_app(|app| app.session.player().seek(f64::from(secs))));
     w.on_volume_changed(|v| with_app(|app| app.session.player().set_volume(v / 100.0)));
+    w.on_clear_queue(|| with_app(|app| app.session.clear_queue()));
     w.on_toggle_shuffle(|| with_app(|app| app.session.toggle_shuffle()));
     w.on_cycle_repeat(|| with_app(|app| app.session.cycle_repeat()));
 
@@ -310,7 +327,9 @@ fn search(query: String) {
     let Some(source) = source else {
         return;
     };
+    let mut kind = mote_core::music::SearchKind::Songs;
     with_app(|app| {
+        kind = browse::kind(app.window.get_search_tab());
         app.window.set_searching(true);
         app.window
             .set_results_text(format!("Searching for “{query}”…").into());
@@ -321,12 +340,12 @@ fn search(query: String) {
             if SEARCH.load(Ordering::Relaxed) != id {
                 return; // Typed on since; a newer search follows.
             }
-            let found = source.search_songs(&query);
+            let found = source.search(&query, kind);
             let _ = slint::invoke_from_event_loop(move || {
                 if SEARCH.load(Ordering::Relaxed) != id {
                     return;
                 }
-                with_app(|app| show_results(app, &query, found));
+                with_app(|app| show_results(app, &query, kind, found));
             });
         });
     if let Err(e) = spawned {
@@ -337,15 +356,32 @@ fn search(query: String) {
 fn show_results(
     app: &Rc<App>,
     query: &str,
-    found: Result<Vec<Song>, mote_core::music::SourceError>,
+    kind: mote_core::music::SearchKind,
+    found: Result<Vec<Item>, mote_core::music::SourceError>,
 ) {
     app.window.set_searching(false);
     match found {
-        Ok(songs) => {
-            let text = match songs.len() {
-                0 => format!("No songs found for “{query}”."),
-                n => format!("{n} songs for “{query}”. Double-click a song to play it."),
+        Ok(items) => {
+            let (songs, cards): (Vec<Item>, Vec<Item>) =
+                items.into_iter().partition(|i| matches!(i, Item::Song(_)));
+            let songs: Vec<Song> = songs
+                .into_iter()
+                .filter_map(|i| match i {
+                    Item::Song(s) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            let what = format!("{kind:?}").to_lowercase();
+            let text = match songs.len() + cards.len() {
+                0 => format!("No {what} found for “{query}”."),
+                n if cards.is_empty() => {
+                    format!("{n} {what} for “{query}”. Double-click one to play it.")
+                }
+                n => format!("{n} {what} for “{query}”. Click one to open it."),
             };
+            app.cards_model
+                .set_vec(cards.iter().map(browse::card_row).collect::<Vec<_>>());
+            *app.cards.borrow_mut() = cards;
             app.window.set_results_text(text.into());
             app.results_model.set_vec(
                 songs

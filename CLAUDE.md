@@ -23,3 +23,8 @@ what improved, what fell back and why. Measure the release build; say so when a 
 ## Session log (required)
 At the end of every session, add an entry at the top of `SESSION-LOG.md` (newest first): the date, what was done,
 the decisions made, and what's left open. Update the "Open" checklist of the previous entry when items get done.
+
+## Plan vs. done, and why (required, the user asked for this 2026-12-10)
+Log as the work happens, in `SESSION-LOG.md` and the README's phase entries: what was **planned**, what was actually
+**done**, and **why** whenever they differ (a changed order, a dropped library, a bug that changed the approach), plus
+what was learned. The point is to make better decisions later, so record the reasons, not only the results.

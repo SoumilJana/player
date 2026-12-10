@@ -1,13 +1,19 @@
-//! YouTube Music: search through ytmapi-rs, playable streams through our port of Prism's stream resolver.
+//! YouTube Music: search and pages through its web API (our port of Prism's InnerTube client and parser), playable
+//! streams through our port of Prism's stream resolver.
 //!
 //! Only the service is named here, as a source (RULES.md B4); nothing of its branding is used.
 
+mod innertube;
+mod parse;
 mod player;
-mod search;
 
 use std::sync::Mutex;
 
-use crate::music::{MusicSource, Quality, Song, SourceError, Stream};
+use serde_json::json;
+
+use crate::music::{
+    Artist, Collection, Item, MusicSource, Quality, SearchKind, Song, SourceError, Stream,
+};
 
 pub use player::{AudioChoice, pick_audio};
 
@@ -17,14 +23,14 @@ pub const VISIONOS_USER_AGENT: &str =
 
 /// The YouTube Music source. Signed out for now; signing in comes in Phase 3.
 pub struct YouTubeMusic {
-    search: search::Search,
+    api: innertube::InnerTube,
     player: Mutex<player::Resolver>,
 }
 
 impl YouTubeMusic {
     pub fn new() -> Result<Self, SourceError> {
         Ok(YouTubeMusic {
-            search: search::Search::new()?,
+            api: innertube::InnerTube::new()?,
             player: Mutex::new(player::Resolver::new()?),
         })
     }
@@ -34,9 +40,52 @@ impl YouTubeMusic {
     }
 }
 
+/// The `params` YouTube Music's web app sends for each search tab (as in Prism's `SearchFilter`).
+fn search_params(kind: SearchKind) -> &'static str {
+    match kind {
+        SearchKind::Songs => "EgWKAQIIAWoMEA4QChADEAQQCRAF",
+        SearchKind::Videos => "EgWKAQIQAWoMEA4QChADEAQQCRAF",
+        SearchKind::Albums => "EgWKAQIYAWoMEA4QChADEAQQCRAF",
+        SearchKind::Artists => "EgWKAQIgAWoMEA4QChADEAQQCRAF",
+        // YouTube Music's own playlists; people's playlists are another tab, left for later.
+        SearchKind::Playlists => "EgeKAQQoADgBagwQDhAKEAMQBBAJEAU=",
+    }
+}
+
 impl MusicSource for YouTubeMusic {
     fn search_songs(&self, query: &str) -> Result<Vec<Song>, SourceError> {
-        self.search.songs(query)
+        Ok(self
+            .search(query, SearchKind::Songs)?
+            .into_iter()
+            .filter_map(|i| match i {
+                Item::Song(s) => Some(s),
+                _ => None,
+            })
+            .collect())
+    }
+
+    fn search(&self, query: &str, kind: SearchKind) -> Result<Vec<Item>, SourceError> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let answer = self.api.post(
+            "search",
+            json!({ "query": query, "params": search_params(kind) }),
+        )?;
+        Ok(parse::search_results(&answer))
+    }
+
+    fn collection(&self, id: &str) -> Result<Collection, SourceError> {
+        let page = self.api.post("browse", json!({ "browseId": id }))?;
+        parse::collection(&page, id)
+            .ok_or_else(|| SourceError::Service("this page couldn't be read".into()))
+    }
+
+    fn artist(&self, id: &str) -> Result<Artist, SourceError> {
+        let page = self.api.post("browse", json!({ "browseId": id }))?;
+        parse::artist(&page, id)
+            .ok_or_else(|| SourceError::Service("this page couldn't be read".into()))
     }
 
     fn stream(&self, song_id: &str, quality: Quality) -> Result<Stream, SourceError> {

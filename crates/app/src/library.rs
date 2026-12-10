@@ -376,7 +376,7 @@ pub fn is_liked(app: &App, id: &str) -> bool {
     app.liked.borrow().contains(id)
 }
 
-fn toggle_like(app: &Rc<App>, song: &Song) {
+pub fn toggle_like(app: &Rc<App>, song: &Song) {
     let liked = is_liked(app, &song.id);
     let done = if liked {
         with_library(app, |lib| lib.unlike(&song.id))
@@ -422,6 +422,7 @@ fn refresh_likes(app: &Rc<App>) {
     };
     fix(&app.results_model, &app.results.borrow());
     fix(&app.collection_model, &app.collection.borrow());
+    crate::browse::fix_likes(app);
     let now = app.session.status().song;
     app.window
         .set_now_liked(now.is_some_and(|s| liked.contains(&s.id)));
@@ -482,7 +483,7 @@ fn selected_playlist(app: &App) -> Option<i64> {
 }
 
 /// Opens "Add to playlist" for `songs`.
-fn ask_playlist(app: &Rc<App>, songs: Vec<Song>) {
+pub fn ask_playlist(app: &Rc<App>, songs: Vec<Song>) {
     if app
         .library
         .lock()

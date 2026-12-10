@@ -73,6 +73,7 @@ enum Msg {
     AddNext(Song),
     AddLast(Song),
     Remove(usize),
+    Clear,
     Shuffle(bool),
     CycleRepeat,
     SetQuality(QualitySetting),
@@ -221,6 +222,11 @@ impl Session {
 
     pub fn remove(&self, index: usize) {
         self.send(Msg::Remove(index));
+    }
+
+    /// Takes every song but the one playing out of the queue.
+    pub fn clear_queue(&self) {
+        self.send(Msg::Clear);
     }
 
     pub fn toggle_shuffle(&self) {
@@ -513,6 +519,10 @@ impl Controller {
                 } else {
                     self.after_edit(false);
                 }
+            }
+            Msg::Clear => {
+                self.shared().queue.clear_others();
+                self.after_edit(false);
             }
             Msg::Shuffle(on) => {
                 self.shared().queue.set_shuffle(on);

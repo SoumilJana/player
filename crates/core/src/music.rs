@@ -1,7 +1,7 @@
 //! What the player plays, and where it comes from.
 //!
-//! Every music service is reached through [`MusicSource`], so a broken or replaced library (ytmapi-rs today) only
-//! touches its own module (PLAN.md, section 7).
+//! Every music service is reached through [`MusicSource`], so a broken or replaced service only touches its own
+//! module (PLAN.md, section 7).
 
 use std::fmt;
 
@@ -17,6 +17,70 @@ pub struct Song {
     pub duration_secs: Option<u32>,
     /// The largest thumbnail offered, if any.
     pub thumbnail: Option<String>,
+}
+
+/// An album, artist or playlist, as a search result or a card on a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    /// The id its page opens with.
+    pub id: String,
+    pub title: String,
+    /// For example "Album • Coldplay • 2024" or "495M monthly audience".
+    pub subtitle: String,
+    pub thumbnail: Option<String>,
+}
+
+/// One result or one entry on a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    Song(Song),
+    Album(Card),
+    Artist(Card),
+    Playlist(Card),
+}
+
+/// A titled row of items on a page ("Top songs", "Albums", "Fans might also like").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shelf {
+    pub title: String,
+    pub items: Vec<Item>,
+}
+
+/// What a search looks for: one tab of search results.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchKind {
+    Songs,
+    Videos,
+    Albums,
+    Artists,
+    Playlists,
+}
+
+/// An album's or a playlist's page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Collection {
+    pub id: String,
+    pub title: String,
+    /// The artist for an album, the maker for a playlist.
+    pub by: String,
+    /// For example "Album • 2024" or "Playlist • 2026".
+    pub subtitle: String,
+    /// For example "12 songs • 45 minutes".
+    pub length: String,
+    pub thumbnail: Option<String>,
+    pub songs: Vec<Song>,
+}
+
+/// An artist's page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Artist {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// For example "495M monthly audience".
+    pub audience: String,
+    pub thumbnail: Option<String>,
+    pub shelves: Vec<Shelf>,
 }
 
 /// A playable stream for a song.
@@ -48,7 +112,7 @@ pub struct Stream {
 pub enum Quality {
     /// The smallest stream (about 50–70 kbps).
     Low,
-    /// The stream nearest 128 kbps.
+    /// About half of High (signed out, Opus ~70 kbps).
     Normal,
     /// The best stream offered (signed out, YouTube's ~130–160 kbps Opus).
     #[default]
@@ -106,6 +170,28 @@ impl std::error::Error for SourceError {}
 /// A music service. Calls block, so callers run them off the UI and audio threads.
 pub trait MusicSource: Send + Sync {
     fn search_songs(&self, query: &str) -> Result<Vec<Song>, SourceError>;
+
+    /// One tab of search results.
+    fn search(&self, query: &str, kind: SearchKind) -> Result<Vec<Item>, SourceError> {
+        match kind {
+            SearchKind::Songs => Ok(self
+                .search_songs(query)?
+                .into_iter()
+                .map(Item::Song)
+                .collect()),
+            _ => Err(SourceError::Service("not offered by this source".into())),
+        }
+    }
+
+    /// An album's or a playlist's page.
+    fn collection(&self, _id: &str) -> Result<Collection, SourceError> {
+        Err(SourceError::Service("not offered by this source".into()))
+    }
+
+    /// An artist's page.
+    fn artist(&self, _id: &str) -> Result<Artist, SourceError> {
+        Err(SourceError::Service("not offered by this source".into()))
+    }
 
     /// A playable stream for `song_id` at `quality`. Answers may be cached until they expire.
     fn stream(&self, song_id: &str, quality: Quality) -> Result<Stream, SourceError>;

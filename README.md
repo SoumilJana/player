@@ -34,7 +34,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a done (profiles, library, quality) |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a done; 3b.1 done (search tabs, album and artist pages) |
 | 4. Lyrics & look | Synced word-by-word lyrics, colours from album art | ⚪ |
 | 5. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
 | 6. Smart | Mixes, radio, Replay/Rewind, imports, backup | ⚪ |
@@ -227,9 +227,26 @@ plays signed in (they show YouTube's reason) come with sign-in in Phase 3.
 
 ### Phase 3: Browse & library (started 2026-12-10) 🟡
 
-Phase 3 is split in four: **3a** profiles, library and audio quality (done); **3b** Home, Explore and album, artist
-and playlist pages; **3c** bringing your music from other apps (playlist links and export files, with a review of
-the matches); **3d** optional sign-in, last. Signed-out comes first so nothing needs an account.
+Phase 3 is split in parts: **3a** profiles, library and audio quality (done); **3b** browsing, in four steps
+(3b.1 search tabs, album and artist pages; 3b.2 playlist pages and song radio; 3b.3 Home and Explore; 3b.4 a cover
+cache); **3c** autoplay (similar songs when the queue ends); **3d** bringing your music from other apps (playlist links and
+export files, with a review of the matches); **3e** optional sign-in, last. Signed-out comes first so nothing
+needs an account.
+
+**What was done (3b.1, 2026-12-10)**
+- **Search tabs:** Songs, Videos, Albums, Artists, Playlists. Albums, artists and playlists open their own page; a
+  page lists its songs (with Play and Shuffle) or, for an artist, their shelves (top songs, albums, singles, videos,
+  "Fans might also like"…). Back returns page by page to the results.
+- **Planned vs. done:** the plan was to keep ytmapi-rs and add calls beside it. Instead we wrote our own small
+  YouTube Music client (the web app's own API, signed out) and our own reader, ported from Prism's parser.
+  **Why:** ytmapi-rs had already failed a whole search over one odd row, had no album, artist or radio calls we
+  could trust the same way, and pulled in tokio for one request. Now ytmapi-rs and tokio are gone, and one odd row
+  is skipped instead of failing the page.
+- **How it was checked:** the reader was written against answers captured live, and tested on them; in the app,
+  "coldplay" → Artists → Coldplay → Moon Music → Play / Shuffle → Back → Back. Each page loads in about 0.4–0.6 s.
+- **Also:** "Clear" in the queue (keeps the song playing); the previous/next buttons line up with play.
+- **Not yet:** covers on pages and results (they come with the cover cache, 3b.4); people's playlists as a search
+  tab; station and mix cards (they need radio, 3b.2).
 
 **What was done (3a)**
 - **Name:** the app is now **Mote**. The window, tray, program (`mote.exe`) and data folder use it; data in the old
@@ -286,7 +303,7 @@ Improved: the app now remembers you: profiles, likes, playlists and plays, all o
 follows the network, with no measurable cost in the background. Fell back: the program grew 2.4 MB, mostly SQLite.
 Not yet as sure as Phase 2: the background figures come from short runs, not a 45-minute one.
 
-**Left open:** 3b (Home, Explore, album/artist/playlist pages), 3c (imports), 3d (sign-in); a full 45-minute
+**Left open:** 3b (browsing), 3c (autoplay), 3d (imports), 3e (sign-in); a full 45-minute
 minimized run; the Normal fix checked in the app; installers with the new name and icon.
 
 ---
