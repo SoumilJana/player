@@ -413,41 +413,7 @@ pub fn fix_likes(app: &App) {
     }
 }
 
-/// Plays `song` at once, then queues songs like it (its radio) after it when they arrive.
+/// Plays `song` at once, then songs like it (its radio) after it, topped up as it nears its end.
 pub fn start_radio(app: &Rc<App>, song: Song) {
-    let seed = song.id.clone();
-    let playing = app.session.status().song.is_some_and(|s| s.id == seed);
-    if playing {
-        // Already playing: keep it going and replace only what follows.
-        app.session.clear_queue();
-    } else {
-        app.session.play(vec![song], 0);
-    }
-    let source = Arc::clone(&app.source);
-    let spawned = std::thread::Builder::new()
-        .name("radio".into())
-        .spawn(move || {
-            let found = source.radio(&seed, None);
-            let _ = slint::invoke_from_event_loop(move || {
-                with_app(|app| {
-                    // Only if the listener is still on that song (they may have moved on meanwhile).
-                    if app.session.status().song.is_none_or(|s| s.id != seed) {
-                        return;
-                    }
-                    match found {
-                        Ok(radio) => {
-                            for s in radio.songs.into_iter().filter(|s| s.id != seed) {
-                                app.session.add_last(s);
-                            }
-                        }
-                        Err(e) => app
-                            .window
-                            .set_results_text(format!("Couldn't start the radio: {e}").into()),
-                    }
-                })
-            });
-        });
-    if let Err(e) = spawned {
-        eprintln!("[radio] {e}");
-    }
+    app.session.start_radio(song);
 }

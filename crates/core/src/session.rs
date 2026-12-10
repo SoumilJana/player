@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use crate::audio::source::net_stats;
 use crate::audio::{PlayState, Player, PlayerEvent, Status};
+use crate::autoplay::{self, TopUp};
 use crate::music::{MusicSource, Quality, Song, SourceError, Stream};
 use crate::queue::{Entry, Queue, Repeat};
 use crate::store::settings::QualitySetting;
@@ -30,6 +31,10 @@ const NET_CHECK: Duration = Duration::from_secs(2);
 const CALM_AFTER_STALL: Duration = Duration::from_secs(120);
 /// A song counts as played after this much of it, or half of it if shorter (as Last.fm counts a scrobble).
 const PLAYED_SECS: f64 = 30.0;
+/// Autoplay tops the queue up once this few songs or fewer are left after the one playing (Prism: three with it).
+const TOP_UP_AT: usize = 2;
+/// Queue songs a dry radio may move on to, newest first.
+const OTHER_SEEDS: usize = 3;
 
 /// The quality "Auto" picks for a download speed (kbps): room for the stream at about three times its bitrate.
 fn quality_for_speed(kbps: Option<u32>) -> Quality {
@@ -60,12 +65,22 @@ pub struct SessionStatus {
     pub quality: QualitySetting,
     /// The stream playing: the quality picked and its bitrate.
     pub stream: Option<(Quality, u32)>,
+    /// The queue is a song's radio, which carries on whether or not autoplay is on.
+    pub radio: bool,
+    /// Songs like the last ones are being looked up to add.
+    pub topping_up: bool,
 }
 
 enum Msg {
     Play {
         songs: Vec<Song>,
         start: usize,
+    },
+    StartRadio(Song),
+    SetAutoplay(bool),
+    ToppedUp {
+        generation: u64,
+        found: Result<TopUp, SourceError>,
     },
     Jump(usize),
     Next,
@@ -107,6 +122,11 @@ struct Shared {
     on_played: Option<Arc<dyn Fn(Song, u32) + Send + Sync>>,
     quality: QualitySetting,
     stream: Option<(Quality, u32)>,
+    autoplay: bool,
+    radio: bool,
+    topping_up: bool,
+    /// The songs heard in the last hours, for autoplay to leave out.
+    heard_lately: Option<Arc<dyn Fn() -> HashSet<String> + Send + Sync>>,
 }
 
 fn lock(m: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -141,6 +161,10 @@ impl Session {
             on_played: None,
             quality: QualitySetting::Auto,
             stream: None,
+            autoplay: true,
+            radio: false,
+            topping_up: false,
+            heard_lately: None,
         }));
         let ctl = Controller {
             tx: tx.clone(),
@@ -159,6 +183,11 @@ impl Session {
             stalls_seen: net_stats().stalls,
             last_stall: None,
             heard: None,
+            generation: 0,
+            seed: None,
+            more: None,
+            added: HashSet::new(),
+            at_end: false,
         };
         let thread = std::thread::Builder::new()
             .name("session".into())
@@ -197,6 +226,23 @@ impl Session {
     /// Replaces the queue with `songs` and plays the one at `start`.
     pub fn play(&self, songs: Vec<Song>, start: usize) {
         self.send(Msg::Play { songs, start });
+    }
+
+    /// Plays `song` and songs like it after it, on and on (its radio). A song already playing carries on; only what
+    /// follows is replaced.
+    pub fn start_radio(&self, song: Song) {
+        self.send(Msg::StartRadio(song));
+    }
+
+    /// With autoplay on, songs like the last ones keep playing when the queue ends. Switched off, the songs it added
+    /// and not yet heard are taken back out.
+    pub fn set_autoplay(&self, on: bool) {
+        self.send(Msg::SetAutoplay(on));
+    }
+
+    /// Where autoplay learns which songs were heard in the last hours, to leave them out.
+    pub fn set_heard_lately(&self, f: impl Fn() -> HashSet<String> + Send + Sync + 'static) {
+        lock(&self.shared).heard_lately = Some(Arc::new(f));
     }
 
     /// Plays the queue's song at `index`.
@@ -270,6 +316,8 @@ impl Session {
             queue_version: s.version,
             quality: s.quality,
             stream: s.stream,
+            radio: s.radio,
+            topping_up: s.topping_up,
             player,
         }
     }
@@ -320,6 +368,16 @@ struct Controller {
     last_stall: Option<Instant>,
     /// The song being heard (its entry), for counting it as played when it ends or is left.
     heard: Option<(u64, Song)>,
+    /// Bumped when the queue is replaced (or autoplay switched off), so a top-up for the old one is dropped.
+    generation: u64,
+    /// The radio the next top-up carries on with (a song radio's own song, or the one autoplay moved on to), and
+    /// the token for its next page.
+    seed: Option<String>,
+    more: Option<String>,
+    /// Entries autoplay added, taken back out if it is switched off.
+    added: HashSet<u64>,
+    /// The queue played to its end: songs a top-up brings start at once.
+    at_end: bool,
 }
 
 impl Controller {
@@ -458,9 +516,63 @@ impl Controller {
                     return;
                 }
                 self.shared().queue.replace(songs, start);
+                self.new_queue(false, None);
                 self.load_current(0.0, true);
                 self.changed(true);
             }
+            Msg::StartRadio(song) => {
+                let status = self.player.status();
+                let playing = self
+                    .shared()
+                    .queue
+                    .current()
+                    .is_some_and(|e| e.song.id == song.id)
+                    && matches!(status.state, PlayState::Playing | PlayState::Paused);
+                let seed = song.id.clone();
+                if playing {
+                    // Already playing: it carries on, and only what follows is replaced.
+                    self.shared().queue.clear_others();
+                    self.new_queue(true, Some(seed));
+                    self.queued = None;
+                    self.player.queue_next(None);
+                } else {
+                    self.shared().queue.replace(vec![song], 0);
+                    self.new_queue(true, Some(seed));
+                    self.load_current(0.0, true);
+                }
+                self.maybe_top_up(true);
+                self.changed(true);
+            }
+            Msg::SetAutoplay(on) => {
+                let was = std::mem::replace(&mut self.shared().autoplay, on);
+                if was == on {
+                    return;
+                }
+                if on {
+                    self.maybe_top_up(false);
+                    self.changed(false);
+                } else if !self.shared().radio {
+                    // Its songs not yet heard come back out, and a top-up on its way is dropped.
+                    self.generation += 1;
+                    self.shared().topping_up = false;
+                    self.seed = None;
+                    self.more = None;
+                    {
+                        let mut s = self.shared();
+                        let pos = s.queue.position().unwrap_or(0);
+                        let mut i = s.queue.entries().len();
+                        while i > pos + 1 {
+                            i -= 1;
+                            if self.added.contains(&s.queue.entries()[i].uid) {
+                                s.queue.remove(i);
+                            }
+                        }
+                    }
+                    self.added.clear();
+                    self.after_edit(false);
+                }
+            }
+            Msg::ToppedUp { generation, found } => self.on_topped_up(generation, found),
             Msg::Jump(i) => {
                 if self.shared().queue.jump(i) {
                     self.load_current(0.0, true);
@@ -522,6 +634,10 @@ impl Controller {
             }
             Msg::Clear => {
                 self.shared().queue.clear_others();
+                // Autoplay starts afresh from the song playing; a song radio keeps its own song.
+                let radio = self.shared().radio;
+                let seed = if radio { self.seed.clone() } else { None };
+                self.new_queue(radio, seed);
                 self.after_edit(false);
             }
             Msg::Shuffle(on) => {
@@ -585,7 +701,134 @@ impl Controller {
                 self.queue_following();
             }
         }
+        self.maybe_top_up(false);
         self.changed(true);
+    }
+
+    /// A new queue (or the old one cleared): what autoplay was doing for the one before is dropped.
+    fn new_queue(&mut self, radio: bool, seed: Option<String>) {
+        self.generation += 1;
+        self.seed = seed;
+        self.more = None;
+        self.added.clear();
+        self.at_end = false;
+        let mut s = self.shared();
+        s.radio = radio;
+        s.topping_up = false;
+    }
+
+    /// Near the end of the queue, with autoplay on or a song radio playing, looks up songs like the last ones to add.
+    /// `force` asks even with songs left (a radio just started).
+    fn maybe_top_up(&mut self, force: bool) {
+        let ask = {
+            let s = self.shared();
+            let entries = s.queue.entries();
+            let Some(pos) = s.queue.position() else {
+                return;
+            };
+            if !(s.autoplay || s.radio) || s.topping_up {
+                return;
+            }
+            // With repeat on, the queue never ends: nothing to add (a song radio goes on regardless).
+            if !s.radio && s.queue.repeat() != Repeat::Off {
+                return;
+            }
+            if !force && entries.len() - pos - 1 > TOP_UP_AT {
+                return;
+            }
+            let last = entries.last().map(|e| e.song.id.clone());
+            let seed = self.seed.clone().or(last);
+            let Some(seed) = seed else {
+                return;
+            };
+            autoplay::Ask {
+                more: self.more.clone(),
+                other_seeds: entries
+                    .iter()
+                    .rev()
+                    .map(|e| e.song.id.clone())
+                    .filter(|id| *id != seed)
+                    .take(OTHER_SEEDS)
+                    .collect(),
+                seed,
+                in_queue: entries.iter().map(|e| e.song.id.clone()).collect(),
+                heard_lately: HashSet::new(),
+            }
+        };
+        let heard_lately = {
+            let mut s = self.shared();
+            s.topping_up = true;
+            s.heard_lately.clone()
+        };
+        let source = Arc::clone(&self.source);
+        let tx = self.tx.clone();
+        let generation = self.generation;
+        let spawned = std::thread::Builder::new()
+            .name("autoplay".into())
+            .spawn(move || {
+                let mut ask = ask;
+                if let Some(f) = heard_lately {
+                    ask.heard_lately = f();
+                    // The songs in the queue may have been heard lately, but they're already there.
+                    ask.heard_lately.retain(|id| !ask.in_queue.contains(id));
+                }
+                let found = autoplay::top_up(source.as_ref(), ask);
+                let _ = tx.send(Msg::ToppedUp { generation, found });
+            });
+        if let Err(e) = spawned {
+            let mut s = self.shared();
+            s.topping_up = false;
+            s.message = Some(e.to_string());
+        }
+    }
+
+    fn on_topped_up(&mut self, generation: u64, found: Result<TopUp, SourceError>) {
+        if generation != self.generation {
+            return;
+        }
+        let wanted = {
+            let mut s = self.shared();
+            s.topping_up = false;
+            s.autoplay || s.radio
+        };
+        if !wanted {
+            return;
+        }
+        match found {
+            Ok(top) => {
+                self.seed = Some(top.seed);
+                self.more = top.more;
+                if top.add.is_empty() {
+                    self.changed(false);
+                    return;
+                }
+                let radio = self.shared().radio;
+                for song in top.add {
+                    let uid = self.shared().queue.add_last(song);
+                    if !radio {
+                        self.added.insert(uid);
+                    }
+                }
+                if self.at_end {
+                    // The music had stopped at the end of the queue: it goes on with the first song added.
+                    let next = self.shared().queue.next_index();
+                    if let Some(i) = next {
+                        self.shared().queue.jump(i);
+                        self.load_current(0.0, true);
+                    }
+                    self.changed(true);
+                } else {
+                    self.after_edit(false);
+                }
+            }
+            Err(e) => {
+                // Tried again when the next song starts. Said only if the music has stopped for it.
+                if self.at_end {
+                    self.shared().message = Some(format!("Autoplay: {e}"));
+                }
+                self.changed(false);
+            }
+        }
     }
 
     /// Looks up the current song's stream, then plays it from `at`.
@@ -603,10 +846,12 @@ impl Controller {
         self.token += 1;
         self.queue_token += 1;
         self.queued = None;
+        self.at_end = false;
         let current = self.shared().queue.current().cloned();
         let Some(entry) = current else {
             return;
         };
+        self.maybe_top_up(false);
         if self.retried != Some(entry.uid) {
             self.retried = None;
         }
@@ -769,6 +1014,10 @@ impl Controller {
         if let Some(i) = next {
             self.shared().queue.jump(i);
             self.load_current(0.0, true);
+        } else {
+            // Nothing left to play: what autoplay brings starts at once.
+            self.at_end = true;
+            self.maybe_top_up(false);
         }
     }
 
@@ -797,6 +1046,7 @@ impl Controller {
                 }
                 self.loaded = Some((uid, url));
                 self.queue_following();
+                self.maybe_top_up(false);
                 self.changed(false);
             }
             PlayerEvent::Started { input } => {
@@ -828,6 +1078,10 @@ impl Controller {
                 if let Some(i) = following {
                     self.shared().queue.jump(i);
                     self.load_current(0.0, true);
+                } else {
+                    // The end of the queue: what autoplay brings (on its way, or asked for now) starts at once.
+                    self.at_end = true;
+                    self.maybe_top_up(false);
                 }
                 self.changed(false);
             }

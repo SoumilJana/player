@@ -454,6 +454,7 @@ export component MainWindow inherits Window {
     // Settings
     in property <int> quality;          // 0 auto, 1 high, 2 normal, 3 low
     in property <string> quality-now;
+    in property <bool> autoplay;
     in property <string> storage-text;
 
     callback search(string);
@@ -509,6 +510,7 @@ export component MainWindow inherits Window {
 
     callback open-settings();
     callback set-quality(int);
+    callback set-autoplay(bool);
     callback clear-history();
     callback compact-library();
     callback clear-covers();
@@ -985,6 +987,26 @@ export component MainWindow inherits Window {
                             wrap: word-wrap;
                         }
                         Text { text: root.quality-now; color: Theme.text; font-size: 12px; }
+                    }
+                }
+
+                Text { text: "Autoplay"; color: Theme.text; font-size: 18px; font-weight: 700; }
+                Card {
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Chip { text: "On"; on: root.autoplay; clicked => { root.set-autoplay(true); } }
+                            Chip { text: "Off"; on: !root.autoplay; clicked => { root.set-autoplay(false); } }
+                        }
+                        Text {
+                            text: "When the queue ends, songs like the last ones keep playing, from YouTube Music's radio. Songs already in the queue or heard in the last four hours are left out. Switching it off takes the songs it added back out. A song's radio (\"Radio\", \"Start radio\") goes on either way, and with repeat on the queue never ends.";
+                            color: Theme.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
                     }
                 }
 

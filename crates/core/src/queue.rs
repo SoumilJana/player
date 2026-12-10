@@ -123,11 +123,13 @@ impl Queue {
         self.unshuffled.insert(at, entry.uid);
     }
 
-    /// Adds `song` at the end.
-    pub fn add_last(&mut self, song: Song) {
+    /// Adds `song` at the end. Returns its uid.
+    pub fn add_last(&mut self, song: Song) -> u64 {
         let entry = self.entry(song);
-        self.unshuffled.push(entry.uid);
+        let uid = entry.uid;
+        self.unshuffled.push(uid);
         self.entries.push(entry);
+        uid
     }
 
     /// Removes the song at `index`. Removing the current song makes the one after it current.

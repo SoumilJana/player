@@ -6,6 +6,43 @@ Format: date · what was done · decisions made · what's left open.
 
 ---
 
+## Session 5 · 2026-12-10: Phase 3c, autoplay
+
+### Done
+- **3c autoplay (done, checked in the app by the user):**
+  - *Planned:* when the queue ends, YouTube's radio for the last songs keeps the music going; on by default, a
+    switch in Settings.
+  - *Done:* as planned. `core/src/autoplay.rs` holds the batch rules: a port of the parts of Prism's `RadioTopUp.kt`
+    that need no history (25 a batch, an artist ≤ 3 times and never twice running, nothing already in the queue or
+    heard in the last 4 h, read on while fewer than 8 are new, ≤ 4 requests). The session tops up when ≤ 2 songs are
+    left after the current one, on its own short thread. It doesn't add with repeat on, and if the queue ended
+    first, the first song added starts at once. Switching autoplay off removes the songs it added and not yet heard.
+    Settings has "Autoplay: On / Off" (`settings.autoplay`, default on).
+  - *Also done:* song radio moved into the session (`Session::start_radio`) and uses the same top-up, so a radio
+    goes past its first ~50 songs (an open item from 3b.2). The app's own radio thread is gone.
+  - *Changed from Prism, and why:* when a radio has no pages left, Mote moves on to another recent queue song's
+    radio instead of stopping. Prism does that only with "No repeats this session" on. Without it the music would
+    stop, which is the one thing 3c is meant to prevent.
+  - *Left out on purpose:* "your own music in the mix", tuning, no repeats, and the explicit filter. They need history
+    and a matcher (Phase 7).
+  - *Learned:* the old session test failed once autoplay was on by default: at the queue's end the test source
+    "offers no radio", and that message replaced the one the test checked. The test now switches autoplay off,
+    and a second test checks autoplay itself.
+  - *Checked:* 51 tests pass (5 new unit tests, 1 new session test with sound); clippy clean. Live, "Yellow": four
+    top-ups added 100 different songs, 0.47–0.65 s each. Release build 20.5 MB.
+
+### Decisions
+- Top up at ≤ 2 songs left (Prism's threshold), 25 songs a batch.
+- An autoplay failure is shown only if the music has stopped for it. Otherwise it's retried at the next song.
+
+### Open
+- [x] Check 3c in the app: the Settings switch (off removes the added songs), "Start radio" past 50 songs, a short
+      queue ending into autoplay, gapless into the first added song.
+- [ ] A marker in the queue where autoplay's songs begin (Phase 4, Design).
+- [ ] 3d: imports. 3e: sign-in.
+
+---
+
 ## Session 4 · 2026-12-09 → 2026-12-10: Phase 3 plan, Phase 3a, and the name Mote
 
 ### Done
@@ -104,8 +141,9 @@ Format: date · what was done · decisions made · what's left open.
 - [x] 3b.3: Home and Explore (and moods, genres, charts).
 - [x] 3b.4: a capped cover cache (rows of covers and the whole look: Phase 4, Design).
 - [ ] Greyed-out album tracks: swap in playable copies, as Prism does (later).
-- [ ] Save a YouTube playlist to the library (moved to 3d, with imports); top up a radio past ~50 songs (with 3c).
-- [ ] 3c: autoplay (moved from Phase 6, 2026-12-10).
+- [ ] Save a YouTube playlist to the library (moved to 3d, with imports).
+- [x] Top up a radio past ~50 songs (done with 3c, session 5).
+- [x] 3c: autoplay (moved from Phase 6, 2026-12-10). Done in session 5.
 - [ ] 3d: playlist links (YouTube Music, Spotify, Apple), export files, matcher and review, "Bring your music".
 - [ ] 3e: optional YouTube Music and Spotify sign-in.
 - [ ] Phase 4, Design: after Phase 3 (added 2026-12-10).

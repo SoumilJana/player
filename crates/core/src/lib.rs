@@ -2,6 +2,7 @@
 //! It has no UI, so it can be tested on its own. See PLAN.md for the phases.
 
 pub mod audio;
+pub mod autoplay;
 pub mod music;
 pub mod queue;
 pub mod session;

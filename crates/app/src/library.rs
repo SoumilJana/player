@@ -40,6 +40,19 @@ pub fn start(app: &Rc<App>) {
             eprintln!("couldn't count a play: {e}");
         }
     });
+    // Autoplay leaves out songs heard in the last hours.
+    let library = std::sync::Arc::clone(&app.library);
+    app.session.set_heard_lately(move || {
+        library
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|lib| {
+                lib.played_since(now_secs() - mote_core::autoplay::REST_SECS)
+                    .ok()
+            })
+            .unwrap_or_default()
+    });
 
     let last = app.profiles.borrow().last().cloned();
     match last {
@@ -201,6 +214,14 @@ fn wire(app: &Rc<App>) {
             show_settings(app);
         })
     });
+    w.on_set_autoplay(|on| {
+        with_app(|app| {
+            app.settings.borrow_mut().autoplay = on;
+            save_settings(app);
+            app.session.set_autoplay(on);
+            show_settings(app);
+        })
+    });
     w.on_clear_history(|| {
         with_app(|app| {
             with_library(app, |lib| lib.clear_plays());
@@ -313,6 +334,7 @@ fn open_profile(app: &Rc<App>, profile: &Profile) {
             *app.liked.borrow_mut() = lib.liked_ids().unwrap_or_default();
             *app.library.lock().unwrap_or_else(|e| e.into_inner()) = Some(lib);
             app.session.set_quality(settings.quality);
+            app.session.set_autoplay(settings.autoplay);
             app.session.player().set_volume(settings.volume / 100.0);
             app.window.set_volume(settings.volume);
             *app.settings.borrow_mut() = settings;
@@ -548,6 +570,7 @@ pub fn show_settings(app: &Rc<App>) {
         QualitySetting::Fixed(Quality::Normal) => 2,
         QualitySetting::Fixed(Quality::Low) => 3,
     });
+    w.set_autoplay(app.settings.borrow().autoplay);
     show_quality_now(app);
     let folder = app.folder.borrow().as_ref().map_or_else(
         || data_dir().display().to_string(),

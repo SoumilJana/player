@@ -34,7 +34,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a and 3b done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache); 3c next |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay); 3d next |
 | 4. Design | A big UI phase: a cool, polished look in the spirit of Prism and Spotify (cover rows, rich now playing, album-colour themes, motion) | ⚪ |
 | 5. Lyrics | Synced word-by-word lyrics | ⚪ |
 | 6. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
@@ -234,6 +234,29 @@ cache); **3c** autoplay (similar songs when the queue ends); **3d** bringing you
 export files, with a review of the matches); **3e** optional sign-in, last. Signed-out comes first so nothing
 needs an account.
 
+**What was done (3c, 2026-12-10)**
+- **Autoplay:** when two songs or fewer are left after the one playing, Mote asks YouTube Music's radio for the last
+  song in the queue and adds up to 25 similar songs, so the music doesn't stop. It's on by default, with an On/Off
+  switch in Settings (saved per profile). Switching it off takes the songs it added, and not yet heard, back out.
+  With repeat on, the queue never ends, so nothing is added.
+- **Song radio goes on and on:** "Radio" and "Start radio" now use the same top-up, so a radio keeps going past its
+  first ~50 songs through the radio's "more" token (3b.2 kept this token for this step). A song's radio carries on
+  even with autoplay off, as in Prism.
+- **Rules from Prism** (`RadioTopUp.kt`): no song that's already in the queue, none heard in the last four hours, an
+  artist at most 3 times a batch and never twice in a row. If too few songs are new, the radio's next page is read
+  too (up to 4 requests). **Better than Prism's default:** when a radio has no pages left, Mote moves on to the radio
+  of another recent queue song instead of stopping. Prism does that only with "No repeats this session" on.
+- **If the queue ends before the songs arrive**, the first song added starts at once. If YouTube can't be reached,
+  nothing is lost: the next top-up tries again from the same place.
+- **Planned vs. done:** as planned, plus the endless radio. **Left out on purpose:** Prism's "your own music in the
+  mix", radio tuning and "No repeats this session". They need listening history and a matcher (Phase 7, Smart).
+- **Checked:** 5 new tests: the batch rules, reading on, a radio that runs dry, and no network. A new session test
+  plays a one-song queue and hears the radio's song follow it with no gap. Live (`examples/autoplay.rs`, "Yellow"):
+  four top-ups in a row added 100 different songs, 0.47–0.65 s each, with no artist twice running. 51 automated tests.
+- **Background cost:** none while nothing is asked. A top-up is one short thread when the song changes, with no
+  timers (RULES B1). Program size 20.5 MB.
+- **Checked in the app:** the Settings switch (off takes the added songs back out), "Start radio" running past 50 songs, and a short queue ending into autoplay.
+
 **What was done (3b.4, 2026-12-10)**
 - **Cover cache:** covers are saved on disk (`<data folder>/covers`, shared by all profiles) the first time and
   read from there after. The folder has a 200 MB cap: when it's full, the covers used longest ago go first, down
@@ -358,8 +381,9 @@ every feature is written from scratch, and the program has grown to 19.5 MB. Pha
 search YouTube Music, queue songs and control them from the keyboard or the tray. Streaming from the internet
 costs little: a 45-minute run with the window closed stayed at **about 60 MB and 0.03–0.07% CPU**, flat the whole
 time. Phase 3a gave it a name, **Mote**, and a memory: local profiles with likes, playlists and plays, and audio
-quality that follows the network, at the same ~60 MB and well under 0.1% CPU in the background. Next up: **Phase
-3b**: Home, Explore, and album, artist and playlist pages.
+quality that follows the network, at the same ~60 MB and well under 0.1% CPU in the background. Phase 3b added
+browsing (search tabs, album, artist and playlist pages, Home, Explore, song radio, a cover cache), and 3c added
+autoplay, so the music keeps going when the queue ends. Next up: **3d**, bringing your music from other apps.
 
 ---
 

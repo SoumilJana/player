@@ -297,6 +297,15 @@ impl Library {
         Ok(())
     }
 
+    /// The songs played at `since` (seconds since 1970) or later.
+    pub fn played_since(&self, since: i64) -> Result<HashSet<String>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT DISTINCT song_id FROM plays WHERE at >= ?1")?;
+        let ids = stmt.query_map([since], |r| r.get::<_, String>(0))?;
+        ids.collect()
+    }
+
     /// How many times a song was played, folded months included.
     pub fn play_count(&self, song_id: &str) -> Result<u64> {
         self.db.query_row(

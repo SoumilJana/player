@@ -24,6 +24,8 @@ pub struct Settings {
     pub volume: f32,
     /// Plays older than this many months are folded into monthly counts (0: never).
     pub keep_plays_months: u32,
+    /// When the queue ends, songs like the last ones keep playing.
+    pub autoplay: bool,
 }
 
 impl Default for Settings {
@@ -32,6 +34,7 @@ impl Default for Settings {
             quality: QualitySetting::Auto,
             volume: 80.0,
             keep_plays_months: 12,
+            autoplay: true,
         }
     }
 }
@@ -68,6 +71,7 @@ mod tests {
             quality: QualitySetting::Fixed(Quality::Low),
             volume: 40.0,
             keep_plays_months: 0,
+            autoplay: false,
         };
         s.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), s);
@@ -76,6 +80,7 @@ mod tests {
         let old = Settings::load(&dir);
         assert_eq!(old.volume, 55.0);
         assert_eq!(old.quality, QualitySetting::Auto);
+        assert!(old.autoplay, "autoplay is on unless switched off");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

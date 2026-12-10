@@ -205,7 +205,7 @@ Rust is **not installed** yet. Phase 0 needs:
 | **3b.2** ✅ | Playlist pages (any YouTube Music playlist, save to library); song radio ("Start radio") | A radio from any song plays on and on. _Done 2026-12-10, except: saving a YouTube playlist to the library (moved to 3d, with imports) and topping up a radio past its first ~50 songs (comes with autoplay, 3c, which uses the same "more" token)._ |
 | **3b.3** ✅ | Home and Explore: shelves, new releases, charts, moods and genres | Opening Mote shows music to play without searching |
 | **3b.4** ✅ | Cover cache on disk with a cap (200 MB, oldest first), shown on the Storage page | Covers load from disk the second time; the cap holds |
-| **3c** | Autoplay: when the queue ends, similar songs keep playing (YouTube's radio for the last songs); on by default, a switch in Settings | Music doesn't stop at the end of the queue |
+| **3c** ✅ | Autoplay: when the queue ends, similar songs keep playing (YouTube's radio for the last songs); on by default, a switch in Settings | Music doesn't stop at the end of the queue. _Done 2026-12-10, with radios topped up past ~50 songs; checked in the app._ |
 | **3d** | Bring your music: playlist links (YouTube Music, Spotify, Apple), export files, matching with review | A Spotify playlist link comes over in minutes |
 | **3e** | Optional sign-in: YouTube Music (and Spotify for imports) | Your own YouTube Music library and Home |
 
