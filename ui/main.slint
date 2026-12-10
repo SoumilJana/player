@@ -361,6 +361,8 @@ export component MainWindow inherits Window {
     in property <string> storage-text;
 
     callback search(string);
+    // Typed into the search box: the app searches by itself once typing pauses.
+    callback search-typed(string);
     callback play-result(int);
     callback result-next(int);
     callback result-last(int);
@@ -431,6 +433,10 @@ export component MainWindow inherits Window {
             }
             search-box := LineEdit {
                 placeholder-text: "Search songs";
+                edited(text) => {
+                    if (text != "") { root.page = 0; }
+                    root.search-typed(text);
+                }
                 accepted(text) => {
                     root.page = 0;
                     root.search(text);

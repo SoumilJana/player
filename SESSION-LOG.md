@@ -24,6 +24,9 @@ Format: date · what was done · decisions made · what's left open.
   otherwise), window icon `app.png`, source `ui/icons/mote.svg`. Placeholder icon removed.
 - **Fix:** Normal quality picked the same stream as High signed out (Prism's "nearest 128" rule). Now the biggest
   stream at most ¾ of High's: Opus ~70 kbps.
+- **Search fix:** ytmapi-rs failed a whole search when one row had an extra byline field ("jalebi"). We now send
+  the request with ytmapi-rs but read the answer ourselves (`youtube/search.rs`), skipping only unreadable rows.
+- **Live search:** results come up 350 ms after typing pauses (2+ letters); out-of-date searches are skipped.
 - Measured (release): playing minimized 0.056–0.070% CPU in quiet samples, 58–60 MB; startup 0.06–0.83 s; 21.9 MB.
   README Phase 3 entry with the "Compared with Phase 2" table.
 

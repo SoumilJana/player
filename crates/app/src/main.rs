@@ -27,6 +27,8 @@ slint::include_modules!();
 
 /// How often the screen asks for the position while the window is shown. Only changed values cause a redraw.
 const UI_REFRESH: Duration = Duration::from_millis(250);
+/// How long typing must pause before a live search starts.
+const TYPING_PAUSE: Duration = Duration::from_millis(350);
 /// Where bugs go (RULES.md A6): our repository, never Prism's.
 const ISSUES_URL: &str = "https://github.com/SoumilJana/player/issues";
 
@@ -45,6 +47,8 @@ struct App {
     cover_for: RefCell<Option<String>>,
     media: RefCell<Option<media::Media>>,
     timer: slint::Timer,
+    /// Waits for typing to pause before a live search.
+    search_timer: slint::Timer,
     visible: Cell<bool>,
 
     // The profile and its library (library.rs).
@@ -134,6 +138,7 @@ fn main() -> Result<(), slint::PlatformError> {
         cover_for: RefCell::default(),
         media: RefCell::default(),
         timer: slint::Timer::default(),
+        search_timer: slint::Timer::default(),
         visible: Cell::new(true),
         profiles: RefCell::new(profiles),
         profile: RefCell::default(),
@@ -198,7 +203,24 @@ fn show_fatal(window: &MainWindow, message: &str) -> Result<(), slint::PlatformE
 
 fn wire_window(app: &Rc<App>) {
     let w = &app.window;
-    w.on_search(|query| search(query.to_string()));
+    w.on_search(|query| {
+        with_app(|app| app.search_timer.stop());
+        search(query.to_string());
+    });
+    w.on_search_typed(|query| {
+        let query = query.to_string();
+        with_app(|app| {
+            if query.trim().chars().count() < 2 {
+                app.search_timer.stop();
+                return;
+            }
+            // Restarted on every key, so only a pause in typing searches.
+            app.search_timer
+                .start(slint::TimerMode::SingleShot, TYPING_PAUSE, move || {
+                    search(query.clone())
+                });
+        });
+    });
     w.on_play_result(|i| {
         with_app(|app| {
             let songs = app.results.borrow().clone();
@@ -296,6 +318,9 @@ fn search(query: String) {
     let spawned = std::thread::Builder::new()
         .name("search".into())
         .spawn(move || {
+            if SEARCH.load(Ordering::Relaxed) != id {
+                return; // Typed on since; a newer search follows.
+            }
             let found = source.search_songs(&query);
             let _ = slint::invoke_from_event_loop(move || {
                 if SEARCH.load(Ordering::Relaxed) != id {
