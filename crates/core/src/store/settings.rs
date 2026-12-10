@@ -26,6 +26,8 @@ pub struct Settings {
     pub keep_plays_months: u32,
     /// When the queue ends, songs like the last ones keep playing.
     pub autoplay: bool,
+    /// The phone remote starts with the profile (off unless the owner turns it on: RULES B1).
+    pub remote_autostart: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +37,7 @@ impl Default for Settings {
             volume: 80.0,
             keep_plays_months: 12,
             autoplay: true,
+            remote_autostart: false,
         }
     }
 }
@@ -72,6 +75,7 @@ mod tests {
             volume: 40.0,
             keep_plays_months: 0,
             autoplay: false,
+            remote_autostart: true,
         };
         s.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), s);

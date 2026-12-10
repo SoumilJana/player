@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Mote remote</title>
+<link rel="stylesheet" href="/remote.css">
+</head>
+<body>
+<main id="pair" hidden>
+  <h1>Mote</h1>
+  <p>Type the 6-digit code shown in Mote's Settings, under Phone remote.</p>
+  <form id="pair-form" autocomplete="off">
+    <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="000000" aria-label="Pairing code">
+    <button class="primary" type="submit">Pair</button>
+  </form>
+  <p id="pair-note" role="status"></p>
+</main>
+
+<main id="app" hidden>
+  <section id="now">
+    <img id="art" alt="" hidden>
+    <div id="art-blank"></div>
+    <h2 id="title">Nothing playing</h2>
+    <p id="artist"></p>
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position">
+    <div class="times"><span id="pos">0:00</span><span id="dur"></span></div>
+    <div class="row">
+      <button id="shuffle" aria-label="Shuffle" title="Shuffle">⇄</button>
+      <button id="prev" aria-label="Previous">⏮</button>
+      <button id="toggle" class="primary round" aria-label="Play or pause">▶</button>
+      <button id="next" aria-label="Next">⏭</button>
+      <button id="repeat" aria-label="Repeat" title="Repeat">↻</button>
+    </div>
+    <div class="row vol"><span aria-hidden="true">🔈</span><input id="volume" type="range" min="0" max="100" aria-label="Volume"></div>
+    <p id="message" role="status"></p>
+  </section>
+  <nav id="tabs">
+    <button id="tab-queue" class="on">Queue</button>
+    <button id="tab-search">Search</button>
+  </nav>
+  <section id="queue-view">
+    <div class="bar"><span id="queue-count"></span><button id="clear">Clear</button></div>
+    <ul id="queue"></ul>
+  </section>
+  <section id="search-view" hidden>
+    <form id="search-form"><input id="q" type="search" placeholder="Search songs" aria-label="Search songs"><button class="primary" type="submit">Go</button></form>
+    <p id="search-note" role="status"></p>
+    <ul id="results"></ul>
+  </section>
+  <footer><button id="forget">Forget this phone</button></footer>
+</main>
+<script src="/remote.js"></script>
+</body>
+</html>

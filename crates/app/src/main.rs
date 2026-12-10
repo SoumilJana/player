@@ -7,6 +7,7 @@ mod covers;
 mod import;
 mod library;
 mod media;
+mod remote;
 mod spotify;
 #[cfg(windows)]
 mod webview;
@@ -90,6 +91,10 @@ struct App {
     /// Lists read from export files, and whether each is chosen to bring over.
     import_found: RefCell<Vec<(mote_core::import::links::Playlist, bool)>>,
     import_lists_model: Rc<VecModel<ImportList>>,
+
+    // The phone remote (remote.rs): the change counter its pages wait on, and the server while it is switched on.
+    feed: Arc<mote_core::remote::Feed>,
+    remote: RefCell<Option<remote::Running>>,
 }
 
 thread_local! {
@@ -184,18 +189,24 @@ fn main() -> Result<(), slint::PlatformError> {
         import_model: Rc::new(VecModel::default()),
         import_found: RefCell::default(),
         import_lists_model: Rc::new(VecModel::default()),
+        feed: Arc::default(),
+        remote: RefCell::default(),
     });
     APP.with(|a| *a.borrow_mut() = Some(Rc::clone(&app)));
     wire_window(&app);
     import::wire(&app);
     account::wire(&app);
     spotify::wire(&app);
+    remote::wire(&app);
     browse::wire(&app);
     wire_tray(&app);
     library::start(&app);
 
     // What's playing changed: refresh, even with the window hidden, so the OS's media controls follow.
-    app.session.set_on_change(|| {
+    let feed = Arc::clone(&app.feed);
+    app.session.set_on_change(move || {
+        // Wakes a phone waiting on the remote (nothing is waiting while it is off).
+        feed.bump();
         let _ = slint::invoke_from_event_loop(|| with_app(refresh));
     });
 
@@ -219,6 +230,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             })
         });
+    }
+
+    // `MOTE_TEST_REMOTE=loopback` switches the phone remote on, three seconds after start, on this computer alone.
+    if std::env::var_os("MOTE_TEST_REMOTE").is_some() {
+        slint::Timer::single_shot(Duration::from_secs(3), || with_app(remote::start));
     }
 
     // For measuring (RULES B1): `MOTE_AUTOPLAY="a search"` plays the results on repeat with the window hidden.
@@ -474,6 +490,7 @@ fn row(song: &Song, current: bool, liked: bool) -> SongRow {
 /// Brings the screen and the OS's media controls up to date with the session.
 fn refresh(app: &Rc<App>) {
     let s = app.session.status();
+    remote::sync(app, &s);
     if let Some(media) = app.media.borrow_mut().as_mut() {
         media.update(&s);
     }

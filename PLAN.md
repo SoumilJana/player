@@ -137,7 +137,8 @@ Workspace layout (new repository, `SoumilJana/<app-name>`):
 | Downloads/offline, local music files | `download/*`, `data/local/*` | 8 |
 | Media keys, tray, OS now-playing | (desktop only) | 2 (basic) / 9 |
 | Discord status, Last.fm scrobble | `playback/DiscordPresence.kt`, `data/lastfm/LastFm.kt` | 9 |
-| Cast / UPnP / browser remote / Listen Together | `connect/*`, `playback/together/*` | 10 (only if it stays light) |
+| Browser remote (phone control) | `connect/RemoteServer.kt`, `WebRemote.kt`, `assets/remote/` | **3f** (moved up, 2026-12-10) |
+| Cast / UPnP / Handoff / Listen Together | `connect/*`, `playback/together/*` | 10 (only if it stays light) |
 | Sing (vocal removal), song recognition | `playback/sing/*`, `data/recognize/*` | 10 (optional, off by default) |
 | Lock screen, Android Auto, widgets, TV | n/a | Not planned |
 
@@ -157,7 +158,7 @@ Each phase ends with a build that runs, plus a RULES checklist pass.
 | **7. Smart** | Mixes, Smart Shuffle, Replay/Rewind, Last.fm history import, backup (playlist imports and autoplay moved to Phase 3) | Mixes come from your own history |
 | **8. Offline** | Downloads, local music folders | Plays offline |
 | **9. Integrations** | Discord, Last.fm scrobbling, polish of OS integration | |
-| **10. Connect** | Cast/UPnP/remote/Together, only if each passes B1 | |
+| **10. Connect** | Cast/UPnP/handoff/Together, only if each passes B1 (the phone remote moved up to 3f) | |
 | **11. Extras** | Sing, recognition (opt-in) | |
 
 _Phase 4 (Design) added 2026-12-10 at the user's request: one big design phase after the basics, instead of
@@ -210,9 +211,66 @@ Rust is **not installed** yet. Phase 0 needs:
 | **3d.2** | Bring your music, files: Spotify's data download (playlists, liked songs; also playlists over 100), Google Takeout (YouTube Music playlists, likes), Apple Music's export (Library.xml, a playlist as text), any CSV with title and artist (Exportify); chosen with the system's file picker (Slint 1.19 can't take dropped files) | Liked songs from Spotify come over. ✅ checked in the app 2026-12-10 |
 | **3e.1** | Optional YouTube Music sign-in: "Sign in with Google" (a WebView2 window on Google's sign-in page, cookies read from its cookie manager; Windows) with a pasted cookie as the collapsed Advanced fallback (kept in the profile's folder, deleted on sign-out, with the window's browsing data); signed-in requests (`SAPISIDHASH`, brand accounts); Home is your own; your likes and library playlists come over through the 3d chooser. Searches and streams stay signed out | Your own YouTube Music library and Home. ✅ checked in the app 2026-12-10 |
 | **3e.2** | Spotify for imports by signing in on Spotify's own page in a WebView2 window (Prism's 1.8.7.5 way: `SpotifySession`, `SessionWeb`, `SpotifyWeb`): the page's own token request is answered by Mote, and the library read-only through the web player's GraphQL: liked songs, own and followed playlists, any length, no data download. *Changed 2026-12-10, the owner's choice:* planned as the listener's own developer app (PKCE, loopback); the web-player way needs no setup and reads followed playlists, at the cost of being unofficial and against Spotify's terms (opt-in, warned, read-only) and of codes Spotify changes every few months. Windows only for now | Spotify likes and playlists come over without a download. _Built 2026-12-10; checked in the app by the owner (2026-12-10)._ |
+| **3f** (done; checked on a phone 2026-12-10) | Phone remote: a switch in Settings starts a small web page on the home Wi-Fi; the phone opens it (QR code or address), pairs with a 6-digit code, then plays, pauses, skips, seeks, sets volume, edits the queue, searches and plays. Plan below. *Moved up from Phase 10 on 2026-12-10, the owner's request.* | A phone on the same Wi-Fi pairs and controls a song from its browser; switching it off closes the port |
 
 Radio (3b.2) comes early because autoplay (3c) is built on it. Parsing is our own, on the raw answers (ytmapi-rs
 only sends the requests): one odd row must never fail a whole page (the "jalebi" search, 2026-12-10).
+
+## Phase 3f plan: phone remote (written 2026-12-10, before any code)
+
+**What:** Prism's "browser remote" (`connect/RemoteServer.kt`, `WebRemote.kt`, `assets/remote/`), re-made in Rust. No app
+on the phone: any browser on the same Wi-Fi works. Prism's code is only read; the page and server are written fresh.
+
+**Rules it must pass**
+- **B1:** off by default. The server thread, its port and the QR code exist only while the Settings switch is on; off
+  closes the port and joins the thread. While on and idle: ~0% CPU (a thread blocked on accept, a long-poll waiting on a
+  condition variable, no timers).
+- **B2/A7:** no server of ours. It listens only on the user's own network, and only answers private addresses
+  (192.168/16, 10/8, 172.16/12, link-local, loopback): anything else is refused before reading the request.
+- **B3:** pairing keys are stored only as hashes, in the profile folder. Nothing is sent anywhere.
+- **A9:** no service logos in the page. **B5:** new crates are MIT/Apache and listed.
+
+**How (in order)**
+1. **Core, `mote-core/src/remote/`** (no UI): `auth.rs` (6-digit code shown in Settings, one code good for one browser,
+   32-byte random key in an HttpOnly SameSite=Strict cookie, only its SHA-1/256 hash kept; wrong codes slowed down, 5 misses
+   per address then doubling locks, too many in all locks pairing and changes the code; Prism's scheme, our code),
+   `server.rs` (blocking `tiny_http` 0.12, MIT/Apache; fixed default port 47320, next free port if taken), `api.rs`
+   (routes below). Host and Origin headers must match the address shown, against DNS-rebinding and cross-site posts.
+2. **Routes:** `GET /` page; `POST /api/pair`; `GET /api/state` (song, art path, position, duration, playing, shuffle,
+   repeat, volume, queue with index); `GET /api/events?seen=N` (long-poll, up to ~25 s, returns when the session's change
+   counter moves); `POST /api/control` (play, pause, toggle, next, previous, seek, volume, shuffle, repeat);
+   `POST /api/queue` (jump, remove, clear, move); `GET /api/search?q=` (songs only, our own `MusicSource`);
+   `POST /api/play` (play now, play next, add to queue, start radio); `GET /api/art?id=` (from the cover cache);
+   `POST /api/forget`. All but pair, hello and the page need the cookie.
+3. **Change feed:** `Session::set_on_change` has one listener (the screen). Add a small fan-out so the remote can listen
+   too; it only bumps a counter and notifies a condvar (no polling, no per-tick work).
+4. **The page:** three small files embedded with `include_str!` (target ≤ 30 KB total, no fonts or scripts fetched, works
+   offline from the laptop): now playing with cover, a seek bar, transport, volume, queue, search. Colours and spacing in
+   CSS variables, so Phase 4 can restyle it in one place. Lyrics come in Phase 5.
+5. **Settings UI (Slint):** "Phone remote" switch; when on: the address, a QR code (crate `qrcode` 0.15, MIT/Apache,
+   drawn as Slint rectangles, no image decode), the current pairing code, the list of paired browsers with "Forget" and
+   "Forget all". Whether it was on is remembered per profile only if the owner turns on "Start with Mote" (default no).
+6. **Windows Firewall:** the first listen shows Windows' own allow prompt (private networks only). The Settings text says
+   so, and says what to do if the phone can't connect (public network profile, VPN, guest Wi-Fi isolation).
+7. **Tests:** auth (right code, wrong codes, lockouts, key hash, one code one browser), routing on an ephemeral port
+   (unpaired is refused, paired works, bad Host refused, public-address peer refused), long-poll wakes on a change and times
+   out cleanly, server stop frees the port. Then a real phone check by the owner.
+
+**Measure, and put in the README entry:** idle CPU and RAM with the switch off vs on (and with a phone connected and
+polling), control latency tap-to-change on the laptop, page size, program size (+KB), against the Phase 3e numbers.
+
+**Done when:** on the same Wi-Fi the phone opens the address (or scans the QR code), pairs, and can pause, skip, seek,
+change volume, edit the queue, search and play a song; wrong codes get locked out; a stranger's browser without the key
+gets nothing; switching it off makes the page unreachable and the port closed; B1 numbers within targets.
+
+**Not in 3f (and why):** reaching Mote from outside the home network (needs a relay: breaks B2); HTTPS (a LAN page can't
+get a trusted certificate, so the code and cookie travel in plain HTTP on the home network: said in Settings, the
+cookie holds no account data, and pairing can be turned off); Cast, UPnP, handoff, Listen Together (Phase 10);
+lyrics on the phone (after Phase 5); a native phone app (not planned).
+
+**Answered by the owner (2026-12-10):** (1) off at every start, with an opt-in "Start with Mote" per profile;
+(2) a phone can't start Mote (B1). *Built:* queue "move" dropped (the queue has no move); pairing keys are hashed with
+SHA-1 (the key is 32 random bytes, so a fast hash is enough).
 
 ## Phase 3 decisions (2026-12-09)
 

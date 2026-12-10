@@ -6,6 +6,7 @@ pub mod autoplay;
 pub mod import;
 pub mod music;
 pub mod queue;
+pub mod remote;
 pub mod session;
 pub mod store;
 pub mod youtube;

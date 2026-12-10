@@ -16,6 +16,8 @@ raw-window-handle = "0.6"
 # OS media controls and media keys. On Linux, MPRIS through zbus (the same zbus 5 as Slint).
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 rfd = "0.18.0"
+# The phone remote's QR code (Phase 3f), drawn as pixels by hand.
+qrcode = { version = "0.15.0", default-features = false }
 
 # The "Sign in with Google" window (Phase 3e.1): the system's WebView2, which Windows 11 has. Created only while
 # signing in, and gone when it closes.

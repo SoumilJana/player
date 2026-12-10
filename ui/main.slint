@@ -615,6 +615,19 @@ export component MainWindow inherits Window {
     callback yt-sign-out();
     callback yt-open-site();
     callback yt-bring();
+    // Phone remote (Settings)
+    in property <bool> remote-on;
+    in property <bool> remote-autostart;
+    in property <string> remote-address;
+    in property <string> remote-code;
+    in property <string> remote-note;
+    in property <image> remote-qr;
+    in property <[string]> remote-paired;    // the paired browsers' names
+    callback remote-set(bool);
+    callback remote-autostart-set(bool);
+    callback remote-new-code();
+    callback remote-forget(int);
+    callback remote-forget-all();
     // Spotify, by signing in (Bring music)
     in property <bool> spotify-window;       // the window is offered (Windows)
     callback spotify-bring();
@@ -1299,6 +1312,62 @@ export component MainWindow inherits Window {
                             }
                         }
                         if root.yt-status != "": Text { text: root.yt-status; color: Theme.text; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+
+                Text { text: "Phone remote"; color: Theme.text; font-size: 18px; font-weight: 700; }
+                Card {
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Chip { text: "On"; on: root.remote-on; clicked => { root.remote-set(true); } }
+                            Chip { text: "Off"; on: !root.remote-on; clicked => { root.remote-set(false); } }
+                        }
+                        Text {
+                            text: "Control Mote from your phone's browser on the same Wi-Fi: play, pause, skip, seek, volume, the queue, search. Off unless you turn it on; while it's off nothing listens. It answers only devices on your own network, and each phone has to be paired with the code below. The page isn't encrypted (a home network can't get a trusted certificate), so use it on a network you trust. Windows may ask once to allow Mote on private networks: allow it for private networks only.";
+                            color: Theme.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.remote-on: HorizontalLayout {
+                            spacing: 16px;
+                            Image {
+                                source: root.remote-qr;
+                                image-rendering: pixelated;
+                                width: 160px;
+                                height: 160px;
+                            }
+                            VerticalLayout {
+                                spacing: 6px;
+                                alignment: center;
+                                Text { text: "Open on your phone:"; color: Theme.dim; font-size: 12px; }
+                                Text { text: root.remote-address; color: Theme.text; font-size: 16px; font-weight: 700; wrap: word-wrap; }
+                                Text { text: "Pairing code:"; color: Theme.dim; font-size: 12px; }
+                                Text { text: root.remote-code; color: Theme.text; font-size: 28px; font-weight: 700; }
+                                HorizontalLayout { alignment: start; Chip { text: "New code"; clicked => { root.remote-new-code(); } } }
+                            }
+                        }
+                        if root.remote-on && root.remote-paired.length > 0: Text { text: "Paired phones"; color: Theme.dim; font-size: 12px; }
+                        if root.remote-on: VerticalLayout {
+                            spacing: 6px;
+                            for name[i] in root.remote-paired: HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: name; color: Theme.text; font-size: 14px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                Chip { text: "Forget"; clicked => { root.remote-forget(i); } }
+                            }
+                            if root.remote-paired.length > 1: HorizontalLayout { alignment: start; Chip { text: "Forget all"; clicked => { root.remote-forget-all(); } } }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Text { text: "Start with Mote:"; color: Theme.dim; font-size: 12px; vertical-alignment: center; }
+                            Chip { text: "Yes"; on: root.remote-autostart; clicked => { root.remote-autostart-set(true); } }
+                            Chip { text: "No"; on: !root.remote-autostart; clicked => { root.remote-autostart-set(false); } }
+                        }
+                        if root.remote-note != "": Text { text: root.remote-note; color: Theme.text; font-size: 12px; wrap: word-wrap; }
                     }
                 }
 

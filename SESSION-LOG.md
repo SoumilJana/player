@@ -117,6 +117,9 @@ Format: date · what was done · decisions made · what's left open.
     here (the cookie never goes through the chat): `examples/account.rs` reads it from `MOTE_COOKIE` for a check by
     hand. 77 tests; clippy clean; 21.8 MB.
 
+- **Pushed** 3e.2 (`c1ecc14`), checked in the app by the owner.
+- **3f phone remote, built and checked on a phone by the owner ("works quite well"):** answers to the plan's questions: off at every start with a per-profile opt-in; move dropped. Built in `core/src/remote/` (auth, net, server, page) and `app/src/remote.rs`, with a Settings card and QR code. 11 tests, clippy clean; in the real app: page served, unpaired 401, wrong Host 403, wrong code 403. The disk filled during the build, so the debug incremental cache was deleted. Idle 0.08% CPU / 46 MB with it on or off. Details in the README.
+- **(the plan, as first written):** the owner asked for phone control now instead of Phase 10. *Planned:* Phase 10 (Cast/UPnP/remote/Together). *Changed, and why:* the browser remote alone moved up to 3f: it is small, needs no app on the phone, and is cheaper to build before Lyrics and Sound than to rework after. Cast, UPnP, handoff and Together stay in Phase 10. Plan in PLAN.md ("Phase 3f plan"): `tiny_http`, pairing code with hashed keys, private-address-only, long-poll, off by default (B1), page embedded and restylable in Phase 4. Two open questions for the owner are listed there.
 - **Pushed** 3e.1 and the Settings fix (`509bec0`, `1de94a8`).
 - **3e.2 Spotify by signing in (built and checked in the app by the owner):**
   - *Planned:* the listener's own developer app (PKCE, loopback redirect), RULES B4; I advised against Prism's
@@ -145,6 +148,7 @@ Format: date · what was done · decisions made · what's left open.
 - [x] Check 3c in the app: the Settings switch (off removes the added songs), "Start radio" past 50 songs, a short
       queue ending into autoplay, gapless into the first added song.
 - [ ] A marker in the queue where autoplay's songs begin (Phase 4, Design).
+- [x] Check 3f on a phone (owner: "works quite well", 2026-12-10); measuring playing minimized with a phone connected is still open: switch Phone remote on (allow Windows' private-network prompt), scan the QR code or type the address, enter the code, then play/pause, skip, seek, volume, queue, search and play; "New code", "Forget"; switching off makes the page unreachable. Then measure playing minimized with the phone connected.
 - [x] Check 3d.1 in the app: paste a Spotify, an Apple Music and a YouTube Music link; check a doubtful song; save
       and open the playlist; paste a link into the search box.
 - [x] 3d.2: export files (built, session 5).

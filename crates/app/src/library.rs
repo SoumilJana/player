@@ -345,6 +345,7 @@ fn open_profile(app: &Rc<App>, profile: &Profile) {
         }
     }
     crate::account::profile_opened(app, &folder);
+    crate::remote::profile_opened(app, app.settings.borrow().remote_autostart);
     *app.folder.borrow_mut() = Some(folder);
     let _ = app.profiles.borrow_mut().set_last(&profile.id);
     *app.profile.borrow_mut() = Some(profile.clone());
@@ -368,6 +369,7 @@ pub fn close_profile(app: &App) {
     app.library.lock().unwrap_or_else(|e| e.into_inner()).take();
     app.liked.borrow_mut().clear();
     crate::account::profile_closed(app);
+    crate::remote::profile_closed(app);
     crate::import::reset(app);
     *app.profile.borrow_mut() = None;
 }

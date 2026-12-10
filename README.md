@@ -34,7 +34,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay; 3d links and export files from other apps; 3e.1 YouTube Music sign-in; 3e.2 Spotify sign-in import) |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay; 3d links and export files from other apps; 3e.1 YouTube Music sign-in; 3e.2 Spotify sign-in import; 3f phone remote, checked on a phone) |
 | 4. Design | A big UI phase: a cool, polished look in the spirit of Prism and Spotify (cover rows, rich now playing, album-colour themes, motion) | ⚪ |
 | 5. Lyrics | Synced word-by-word lyrics | ⚪ |
 | 6. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
@@ -233,6 +233,62 @@ Phase 3 is split in parts: **3a** profiles, library and audio quality (done); **
 cache); **3c** autoplay (similar songs when the queue ends); **3d** bringing your music from other apps (playlist links and
 export files, with a review of the matches); **3e** optional sign-in, last. Signed-out comes first so nothing
 needs an account.
+
+**What was done (3f, 2026-12-10): phone remote**
+- **Settings → Phone remote → On.** Mote serves a small page on your home Wi-Fi; the phone opens the address (or scans
+  the QR code), types the 6-digit code shown in Settings, and can then play, pause, skip, seek, set the volume, jump
+  in or remove from the queue, clear it, search songs and play one now, next, last or as a radio. No app on the phone.
+  It is Prism's "browser remote" idea (`RemoteServer.kt`, `WebRemote.kt`), written fresh in Rust.
+- **Off unless you turn it on** (RULES B1): switching it off ends the thread and closes the port (checked: port gone
+  after the app closes; the integration test checks it after `stop`). **"Start with Mote"** is per profile, default
+  No (the owner chose this). The server lives only while a profile is open; switching profiles stops it.
+- **Safe on a home network (B2, B3):** answers only addresses on the owner's own network (192.168, 10, 172.16–31,
+  link-local, loopback), and only when the `Host` header is this computer's own private address on our port (against
+  DNS rebinding); a POST with a foreign `Origin` is refused. A phone pairs with a code that is good for one phone and
+  then changes; wrong codes are slowed (5 misses lock an address a minute, then twice as long; 20 in 10 minutes lock
+  pairing and change the code). The key is 32 random bytes in an HttpOnly, SameSite=Strict cookie; only its SHA-1
+  is kept, in the profile's `remote.json`. "Forget" and "Forget all" are in Settings. The page can't be asked to
+  fetch anything (search results are kept on the server, and a phone names a result by id); covers load from the
+  music service's own image host, directly from the phone.
+- **Said in the app:** the page is plain HTTP (a home network can't get a trusted certificate), so use it on a
+  network you trust; Windows may ask once to allow Mote on private networks.
+- **Quiet:** the page waits on the laptop (a long-poll on a condition variable), so nothing runs on a timer while
+  nothing happens. The change counter is bumped by the session's own change events and by a cheap check on the
+  existing screen refresh (play/pause, volume, queue, shuffle, repeat). The position isn't "a change": the page
+  moves its own seek bar.
+- **Planned vs. done:** planned `api.rs` as a separate file and a queue "move"; done in `server.rs`, and **move
+  dropped**: `Queue` has no move, and jump/remove/clear cover what a phone needs (said so before building).
+  Planned a fan-out of `Session::set_on_change`; done with one bump inside the existing listener (smaller). Bind
+  address: every address, with the private-peer filter, so a Wi-Fi change doesn't strand the server. The address
+  shown is found by asking the system which interface reaches the internet (no packet sent), which skips WSL and
+  Hyper-V adapters. The disk filled during the build (D: at 100%), so the debug incremental cache was deleted (it is
+  rebuilt by the next build).
+- **Checked:** 11 new tests: pairing, lockouts, hash-only storage, address and header checks, and, over a real
+  loopback connection with the real session, refusing strangers and a bad `Host`/`Origin`, pairing, control, volume
+  hook, search then play by id (an unknown id is refused), long-poll woken by a change, `stop` quick and the port
+  closed, a forgotten phone refused. **In the real app** (`MOTE_TEST_REMOTE=loopback`, which listens on this
+  computer alone so Windows' firewall isn't asked): the page and script are served, `/api/state` without a key is
+  401, a wrong `Host` is 403, a wrong code is 403, the port is closed after exit. Clippy clean.
+- **Checked on a real phone by the owner (2026-12-10): works quite well.** Not checked here: pairing with the real code and control from a real phone (the code is only on the Settings
+  page), the QR code scanned by a camera, and the Windows firewall prompt on the first real listen.
+- **Measured (release, window open and idle, 20 s):** switch off 0.08% CPU, 46 MB; switch on, nothing connected
+  0.08% CPU, 46 MB. Not yet measured: playing minimized with a phone connected.
+
+**Compared with Phase 3e**
+
+| Measure | Phase 3e.2 | Phase 3f | Change |
+|---|---|---|---|
+| CPU, window open and idle | 0.08% (20 s) | **0.08%** (remote off or on, 20 s) | ➖ same |
+| RAM, window open and idle | 46 MB | **46 MB** | ➖ same |
+| CPU, app playing minimized | not remeasured since 3a | not remeasured | ➖ |
+| Startup to a window | under 2 s | not remeasured | ➖ |
+| Program size | 22.0 MB | **22.35 MB** | ⚠️ +0.35 MB (tiny_http, qrcode, the page) |
+| Listens on the network | never | **only while switched on**, home network only | ⚠️ new, off by default |
+| Control from a phone | none | play, queue, search, volume, seek | ✅ |
+
+Improved: Mote can be controlled from a phone with nothing to install. Fell back: it can now listen on the network
+(only when switched on, only for your own network, only for paired phones), and the program grew 0.35 MB. The
+"playing minimized with a phone connected" number is still to measure.
 
 **What was done (3e.2, 2026-12-10): bringing a Spotify library over by signing in**
 - **Bring music → "From my Spotify account"** (Windows). A window opens on Spotify's own sign-in page; you sign in

@@ -51,6 +51,9 @@ Requires **Rust 1.95 or newer**, because that is Slint's minimum.
 | reqwest | 0.13.5 | 2026-09-08 | MIT/Apache | Yes (matches ytmapi-rs) |
 | rquickjs | 0.15.0 | 2026-11-27 | MIT | Yes |
 | tokio | 1.54.1 | 2026-10-21 | MIT | Yes |
+| tiny_http | 0.12.0 | 2026-12-10 | MIT/Apache-2.0 | Yes. Phone remote server (Phase 3f), blocking, no async |
+| qrcode | 0.15.0 | 2026-12-10 | MIT/Apache-2.0 | Yes. The remote's QR code (default features off) |
+| getrandom | 0.4.4 | 2026-12-10 | MIT/Apache-2.0 | Yes. Pairing keys and codes (already in the tree through zip) |
 | serde / serde_json | 1.0.229 / 1.0.157 | 2026 | MIT/Apache | Yes |
 | rusqlite | 0.43.0 (`bundled`) | 2026-11-15 | MIT | Yes |
 | image | 0.25.10 | 2026-03-10 | MIT/Apache | Yes (same as Slint) |
