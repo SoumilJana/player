@@ -34,7 +34,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a done; 3b.1 done (search tabs, album and artist pages) |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a done; 3b.1–3b.2 done (search tabs, pages, song radio) |
 | 4. Lyrics & look | Synced word-by-word lyrics, colours from album art | ⚪ |
 | 5. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
 | 6. Smart | Mixes, radio, Replay/Rewind, imports, backup | ⚪ |
@@ -232,6 +232,23 @@ Phase 3 is split in parts: **3a** profiles, library and audio quality (done); **
 cache); **3c** autoplay (similar songs when the queue ends); **3d** bringing your music from other apps (playlist links and
 export files, with a review of the matches); **3e** optional sign-in, last. Signed-out comes first so nothing
 needs an account.
+
+**What was done (3b.2, 2026-12-10)**
+- **Song radio:** "Radio" on every song (search results, pages) and "Start radio" on the now-playing page. The song
+  plays at once; about 0.6 s later the queue fills with ~50 similar songs from YouTube Music's own radio for it
+  (the same call Prism uses). The answer also carries a token for more, which autoplay (3c) will use.
+- **Long playlists:** pages came 100 songs at a time; now every part is fetched (a 317-song playlist loads whole in
+  2.6 s, capped at 5,000).
+- **Planned vs. done:** the plan for 3b.2 was "playlist pages and song radio". Playlist pages already came with
+  3b.1's page view, so 3b.2 became radio plus long playlists. **Why** long playlists: checking a 150-song playlist
+  showed only 100.
+- **Learned:** YouTube sometimes sends part of a long list twice (1 load in 5 gave 249 songs for a 150-song list):
+  repeats are dropped and a part with nothing new ends the loading. Radio answers still carry their songs directly;
+  Prism's "reload" step (needed for a single song's page since late 2026) is kept as a fallback.
+- **Checked in the app:** Radio on "Yellow" played it and queued 49 similar songs; "Start radio" while playing kept
+  the song going and rebuilt the queue after it; the 317-song playlist opened.
+- **Not yet:** greyed-out album tracks are hidden (an album listed as 11 songs showed 3 signed out); Prism swaps in
+  the album's playable copies, which we may do later.
 
 **What was done (3b.1, 2026-12-10)**
 - **Search tabs:** Songs, Videos, Albums, Artists, Playlists. Albums, artists and playlists open their own page; a

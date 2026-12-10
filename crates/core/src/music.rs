@@ -69,6 +69,16 @@ pub struct Collection {
     pub length: String,
     pub thumbnail: Option<String>,
     pub songs: Vec<Song>,
+    /// Set while a long playlist has more songs to fetch (the source fetches them all before answering).
+    pub more: Option<String>,
+}
+
+/// Songs like one song, as YouTube Music's radio for it picks them; the song itself comes first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Radio {
+    pub songs: Vec<Song>,
+    /// Asks for more of the same radio, when there is more.
+    pub more: Option<String>,
 }
 
 /// An artist's page.
@@ -185,6 +195,11 @@ pub trait MusicSource: Send + Sync {
 
     /// An album's or a playlist's page.
     fn collection(&self, _id: &str) -> Result<Collection, SourceError> {
+        Err(SourceError::Service("not offered by this source".into()))
+    }
+
+    /// The radio for `song_id`; with `more` (from an earlier answer), the next songs of the same radio.
+    fn radio(&self, _song_id: &str, _more: Option<&str>) -> Result<Radio, SourceError> {
         Err(SourceError::Service("not offered by this source".into()))
     }
 

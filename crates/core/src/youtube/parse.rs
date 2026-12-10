@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use crate::music::{Artist, Card, Collection, Item, Shelf, Song, parse_clock};
+use crate::music::{Artist, Card, Collection, Item, Radio, Shelf, Song, parse_clock};
 
 const ALBUM: &str = "MUSIC_PAGE_TYPE_ALBUM";
 const ARTIST: &str = "MUSIC_PAGE_TYPE_ARTIST";
@@ -295,27 +295,19 @@ pub(super) fn collection(page: &Value, id: &str) -> Option<Collection> {
         .or_else(|| find(page, "musicShelfRenderer"))
         .and_then(|s| s.get("contents"))
         .and_then(Value::as_array);
-    let songs = list
-        .into_iter()
-        .flatten()
-        .filter_map(|w| w.get("musicResponsiveListItemRenderer"))
-        .filter_map(row)
-        .filter_map(|i| match i {
-            Item::Song(mut s) => {
-                if s.artists.is_empty() {
-                    s.artists = by.clone();
-                }
-                if s.album.is_none() && is_album {
-                    s.album = Some(title.clone());
-                }
-                if s.thumbnail.is_none() {
-                    s.thumbnail = thumb.clone();
-                }
-                Some(s)
-            }
-            _ => None,
-        })
-        .collect();
+    let list = list.map_or(&[][..], Vec::as_slice);
+    let mut songs = tracks(list);
+    for s in &mut songs {
+        if s.artists.is_empty() {
+            s.artists = by.clone();
+        }
+        if s.album.is_none() && is_album {
+            s.album = Some(title.clone());
+        }
+        if s.thumbnail.is_none() {
+            s.thumbnail = thumb.clone();
+        }
+    }
     Some(Collection {
         id: id.to_owned(),
         title,
@@ -324,7 +316,113 @@ pub(super) fn collection(page: &Value, id: &str) -> Option<Collection> {
         length: text(header.get("secondSubtitle")),
         thumbnail: thumb,
         songs,
+        more: list_token(list),
     })
+}
+
+/// The songs among a list's rows.
+fn tracks(list: &[Value]) -> Vec<Song> {
+    list.iter()
+        .filter_map(|w| w.get("musicResponsiveListItemRenderer"))
+        .filter_map(row)
+        .filter_map(|i| match i {
+            Item::Song(s) => Some(s),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The token a long list ends with, to ask for its next rows.
+fn list_token(list: &[Value]) -> Option<String> {
+    list.last()?
+        .pointer("/continuationItemRenderer/continuationEndpoint/continuationCommand/token")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// The next rows of a long playlist, and the token for the rows after them.
+pub(super) fn more_tracks(answer: &Value) -> (Vec<Song>, Option<String>) {
+    let rows: Vec<Value> = answer
+        .get("onResponseReceivedActions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.pointer("/appendContinuationItemsAction/continuationItems"))
+        .filter_map(Value::as_array)
+        .flatten()
+        .cloned()
+        .collect();
+    (tracks(&rows), list_token(&rows))
+}
+
+/// One song in a play queue (`playlistPanelVideoRenderer`), as the radio answers list them.
+fn panel_song(r: &Value) -> Option<Song> {
+    let id = r.get("videoId").and_then(Value::as_str)?;
+    let title = text(r.get("title"));
+    if title.is_empty() {
+        return None;
+    }
+    let byline = r.get("longBylineText");
+    let artists: Vec<&str> = runs(byline)
+        .iter()
+        .filter(|r| {
+            matches!(
+                page_type(r.get("navigationEndpoint")),
+                Some(ARTIST | CHANNEL)
+            )
+        })
+        .filter_map(|r| r.get("text").and_then(Value::as_str))
+        .collect();
+    let artists = if artists.is_empty() {
+        artist_in(&text(byline))
+    } else {
+        artists.join(", ")
+    };
+    Some(Song {
+        id: id.to_owned(),
+        title,
+        artists,
+        album: album_in(runs(byline)),
+        duration_secs: parse_clock(&text(r.get("lengthText"))),
+        thumbnail: thumbnail(r.get("thumbnail")),
+    })
+}
+
+/// The songs of a radio (or its next part), and the token for more. `None` when the answer holds no queue at all.
+pub(super) fn radio(answer: &Value) -> Option<Radio> {
+    let panel = find(answer, "playlistPanelRenderer")
+        .or_else(|| find(answer, "playlistPanelContinuation"))?;
+    let mut seen = HashSet::new();
+    let songs = panel
+        .get("contents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            item.get("playlistPanelVideoRenderer").or_else(|| {
+                item.pointer(
+                    "/playlistPanelVideoWrapperRenderer/primaryRenderer/playlistPanelVideoRenderer",
+                )
+            })
+        })
+        .filter_map(panel_song)
+        .filter(|s| seen.insert(s.id.clone()))
+        .collect();
+    let more = ["nextRadioContinuationData", "nextContinuationData"]
+        .iter()
+        .find_map(|k| find(panel, k))
+        .and_then(|c| c.get("continuation"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Some(Radio { songs, more })
+}
+
+/// The token a single song's page gives to load its queue with (since late 2026, as Prism found).
+pub(super) fn reload_token(answer: &Value) -> Option<String> {
+    find(answer, "reloadContinuationData")?
+        .get("continuation")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// An artist's page: name, picture, about, and their shelves.
@@ -500,6 +598,7 @@ mod tests {
             "secondaryContents": { "sectionListRenderer": { "contents": [ { "musicShelfRenderer": { "contents": [ track ] } } ] } },
         } } });
         let c = collection(&page, "MPREb_1").expect("page");
+        assert_eq!(c.more, None);
         assert_eq!(c.title, "2000 Miles");
         assert_eq!(c.by, "Coldplay");
         assert_eq!(c.length, "1 song • 3 minutes, 16 seconds");
@@ -510,6 +609,53 @@ mod tests {
             ("Coldplay", Some("2000 Miles"), Some(196))
         );
         assert_eq!(t.thumbnail.as_deref(), Some("cover"));
+    }
+
+    #[test]
+    fn reads_the_rest_of_a_long_playlist() {
+        let answer = json!({ "onResponseReceivedActions": [ { "appendContinuationItemsAction": { "continuationItems": [
+            song_row("p1", "One", vec![run("Someone • 3:00")]),
+            song_row("p2", "Two", vec![run("Someone • 3:00")]),
+            { "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "NEXT" } } } },
+        ] } } ] });
+        let (songs, more) = more_tracks(&answer);
+        assert_eq!(songs.len(), 2);
+        assert_eq!(more.as_deref(), Some("NEXT"));
+    }
+
+    #[test]
+    fn reads_a_radio_and_its_token() {
+        let song = |id: &str, title: &str| {
+            json!({ "playlistPanelVideoRenderer": {
+                "videoId": id,
+                "title": { "runs": [ run(title) ] },
+                "longBylineText": { "runs": [
+                    linked("Coldplay", ARTIST, "UC1"), run(" • "), linked("Parachutes", ALBUM, "MPRE1"), run(" • "), run("2000") ] },
+                "lengthText": { "runs": [ run("4:27") ] },
+            } })
+        };
+        let answer = json!({ "contents": { "playlistPanelRenderer": {
+            "contents": [
+                song("a", "Yellow"),
+                { "playlistPanelVideoWrapperRenderer": { "primaryRenderer": song("b", "Trouble") } },
+                { "automixPreviewVideoRenderer": {} },
+                song("a", "Yellow"),
+            ],
+            "continuations": [ { "nextRadioContinuationData": { "continuation": "MORE" } } ],
+        } } });
+        let r = radio(&answer).expect("radio");
+        assert_eq!(r.songs.len(), 2);
+        assert_eq!(r.songs[0].artists, "Coldplay");
+        assert_eq!(r.songs[0].album.as_deref(), Some("Parachutes"));
+        assert_eq!(r.songs[0].duration_secs, Some(267));
+        assert_eq!(r.songs[1].id, "b");
+        assert_eq!(r.more.as_deref(), Some("MORE"));
+        assert!(radio(&json!({ "reloadContinuationData": { "continuation": "R" } })).is_none());
+        assert_eq!(
+            reload_token(&json!({ "x": { "reloadContinuationData": { "continuation": "R" } } }))
+                .as_deref(),
+            Some("R")
+        );
     }
 
     #[test]

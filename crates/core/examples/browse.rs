@@ -21,6 +21,7 @@ fn main() {
     let mut album = None;
     let mut artist = None;
     let mut playlist = None;
+    let mut first_song = None;
     for kind in [
         SearchKind::Songs,
         SearchKind::Videos,
@@ -36,6 +37,7 @@ fn main() {
         }
         for i in &items {
             match i {
+                Item::Song(s) if first_song.is_none() => first_song = Some(s.id.clone()),
                 Item::Album(c) if album.is_none() => album = Some(c.id.clone()),
                 Item::Artist(c) if artist.is_none() => artist = Some(c.id.clone()),
                 Item::Playlist(c) if playlist.is_none() => playlist = Some(c.id.clone()),
@@ -75,5 +77,27 @@ fn main() {
                 name(&s.items[0])
             );
         }
+    }
+    if let Some(id) = first_song {
+        let t = Instant::now();
+        let r = yt.radio(&id, None).expect("radio");
+        println!(
+            "\nRadio: {} songs in {:?}, more: {}",
+            r.songs.len(),
+            t.elapsed(),
+            r.more.is_some()
+        );
+        for s in r.songs.iter().take(4) {
+            println!("  {} · {} · {:?}", s.title, s.artists, s.duration_secs);
+        }
+        if let Some(more) = r.more {
+            let t = Instant::now();
+            let r2 = yt.radio(&id, Some(&more)).expect("more radio");
+            println!("  then {} more in {:?}", r2.songs.len(), t.elapsed());
+        }
+    }
+    if let Ok(id) = std::env::var("BROWSE_ID") {
+        let c = yt.collection(&id).expect("collection");
+        println!("\n{}: {} songs ({})", c.title, c.songs.len(), c.length);
     }
 }

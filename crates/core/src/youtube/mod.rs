@@ -7,12 +7,13 @@ mod innertube;
 mod parse;
 mod player;
 
+use std::collections::HashSet;
 use std::sync::Mutex;
 
 use serde_json::json;
 
 use crate::music::{
-    Artist, Collection, Item, MusicSource, Quality, SearchKind, Song, SourceError, Stream,
+    Artist, Collection, Item, MusicSource, Quality, Radio, SearchKind, Song, SourceError, Stream,
 };
 
 pub use player::{AudioChoice, pick_audio};
@@ -39,6 +40,9 @@ impl YouTubeMusic {
         self.player.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
+
+/// At most this many parts of 100 songs are fetched for one playlist (5,000 songs).
+const MAX_PARTS: u32 = 50;
 
 /// The `params` YouTube Music's web app sends for each search tab (as in Prism's `SearchFilter`).
 fn search_params(kind: SearchKind) -> &'static str {
@@ -78,8 +82,60 @@ impl MusicSource for YouTubeMusic {
 
     fn collection(&self, id: &str) -> Result<Collection, SourceError> {
         let page = self.api.post("browse", json!({ "browseId": id }))?;
-        parse::collection(&page, id)
-            .ok_or_else(|| SourceError::Service("this page couldn't be read".into()))
+        let mut c = parse::collection(&page, id)
+            .ok_or_else(|| SourceError::Service("this page couldn't be read".into()))?;
+        // A long playlist comes 100 songs at a time. A part that fails stops here: the songs so far still show.
+        // YouTube sometimes sends part of a list twice: repeats are dropped, and a part with nothing new ends it.
+        let mut seen: HashSet<String> = c.songs.iter().map(|s| s.id.clone()).collect();
+        let mut parts = 1;
+        while let Some(token) = c.more.take()
+            && parts < MAX_PARTS
+        {
+            let Ok(answer) = self.api.post("browse", json!({ "continuation": token })) else {
+                break;
+            };
+            let (songs, more) = parse::more_tracks(&answer);
+            let before = c.songs.len();
+            c.songs
+                .extend(songs.into_iter().filter(|s| seen.insert(s.id.clone())));
+            if c.songs.len() == before {
+                break;
+            }
+            c.more = more;
+            parts += 1;
+        }
+        Ok(c)
+    }
+
+    fn radio(&self, song_id: &str, more: Option<&str>) -> Result<Radio, SourceError> {
+        // As YouTube Music's web app asks (Prism's `next`): audio only, its normal mix of songs.
+        let ask = |token: Option<&str>| {
+            let mut body = json!({
+                "isAudioOnly": true,
+                "enablePersistentPlaylistPanel": true,
+                "tunerSettingValue": "AUTOMIX_SETTING_NORMAL",
+            });
+            match token {
+                Some(t) => body["continuation"] = t.into(),
+                None => {
+                    body["videoId"] = song_id.into();
+                    body["playlistId"] = format!("RDAMVM{song_id}").into();
+                }
+            }
+            self.api.post("next", body)
+        };
+        let answer = ask(more)?;
+        if let Some(r) = parse::radio(&answer) {
+            return Ok(r);
+        }
+        // No queue in the answer, only a token to load it with: asked once more.
+        let again = parse::reload_token(&answer)
+            .map(|t| ask(Some(&t)))
+            .transpose()?;
+        again
+            .as_ref()
+            .and_then(parse::radio)
+            .ok_or_else(|| SourceError::Service("no radio for this song".into()))
     }
 
     fn artist(&self, id: &str) -> Result<Artist, SourceError> {

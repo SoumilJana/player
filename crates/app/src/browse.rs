@@ -123,6 +123,22 @@ pub fn wire(app: &Rc<App>) {
     w.on_detail_last(|i| with_song(i, |app, s| app.session.add_last(s)));
     w.on_detail_like(|i| with_song(i, |app, s| library::toggle_like(app, &s)));
     w.on_detail_to_playlist(|i| with_song(i, |app, s| library::ask_playlist(app, vec![s])));
+    w.on_detail_radio(|i| with_song(i, start_radio));
+    w.on_radio_result(|i| {
+        with_app(|app| {
+            let song = app.results.borrow().get(i as usize).cloned();
+            if let Some(song) = song {
+                start_radio(app, song);
+            }
+        })
+    });
+    w.on_radio_now(|| {
+        with_app(|app| {
+            if let Some(song) = app.session.status().song {
+                start_radio(app, song);
+            }
+        })
+    });
     w.on_detail_play(|shuffled| {
         with_app(|app| {
             let songs: Vec<Song> = app
@@ -327,5 +343,44 @@ pub fn fix_likes(app: &App) {
                 app.detail_model.set_row_data(i, r);
             }
         }
+    }
+}
+
+/// Plays `song` at once, then queues songs like it (its radio) after it when they arrive.
+pub fn start_radio(app: &Rc<App>, song: Song) {
+    let seed = song.id.clone();
+    let playing = app.session.status().song.is_some_and(|s| s.id == seed);
+    if playing {
+        // Already playing: keep it going and replace only what follows.
+        app.session.clear_queue();
+    } else {
+        app.session.play(vec![song], 0);
+    }
+    let source = Arc::clone(&app.source);
+    let spawned = std::thread::Builder::new()
+        .name("radio".into())
+        .spawn(move || {
+            let found = source.radio(&seed, None);
+            let _ = slint::invoke_from_event_loop(move || {
+                with_app(|app| {
+                    // Only if the listener is still on that song (they may have moved on meanwhile).
+                    if app.session.status().song.is_none_or(|s| s.id != seed) {
+                        return;
+                    }
+                    match found {
+                        Ok(radio) => {
+                            for s in radio.songs.into_iter().filter(|s| s.id != seed) {
+                                app.session.add_last(s);
+                            }
+                        }
+                        Err(e) => app
+                            .window
+                            .set_results_text(format!("Couldn't start the radio: {e}").into()),
+                    }
+                })
+            });
+        });
+    if let Err(e) = spawned {
+        eprintln!("[radio] {e}");
     }
 }

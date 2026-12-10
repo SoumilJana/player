@@ -189,6 +189,7 @@ component ResultRow inherits Rectangle {
     callback add();
     callback like();
     callback to-playlist();
+    callback radio();
     height: 52px;
     background: touch.has-hover ? Theme.row-hover : transparent;
     border-radius: 6px;
@@ -216,6 +217,7 @@ component ResultRow inherits Rectangle {
         VerticalLayout { horizontal-stretch: 0; alignment: center; Chip { text: "Play next"; clicked => { root.play-next(); } } }
         VerticalLayout { horizontal-stretch: 0; alignment: center; Chip { text: "Add to queue"; clicked => { root.add(); } } }
         VerticalLayout { horizontal-stretch: 0; alignment: center; Chip { text: "+ Playlist"; clicked => { root.to-playlist(); } } }
+        VerticalLayout { horizontal-stretch: 0; alignment: center; Chip { text: "Radio"; clicked => { root.radio(); } } }
     }
 }
 
@@ -252,6 +254,7 @@ component DetailItem inherits Rectangle {
     callback like();
     callback to-playlist();
     callback open();
+    callback radio();
     height: root.line.kind == 0 ? 40px : 52px;
     if root.line.kind == 0: Text {
         x: 4px;
@@ -270,6 +273,7 @@ component DetailItem inherits Rectangle {
         add => { root.add(); }
         like => { root.like(); }
         to-playlist => { root.to-playlist(); }
+        radio => { root.radio(); }
     }
     if root.line.kind == 2: CardItem {
         width: 100%;
@@ -464,6 +468,10 @@ export component MainWindow inherits Window {
     callback detail-like(int);
     callback detail-to-playlist(int);
     callback detail-play(bool);   // shuffled
+    // Plays a song, then songs like it (its radio).
+    callback radio-result(int);
+    callback detail-radio(int);
+    callback radio-now();
     callback play-result(int);
     callback result-next(int);
     callback result-last(int);
@@ -629,6 +637,7 @@ export component MainWindow inherits Window {
                         add => { root.result-last(i); }
                         like => { root.like-result(i); }
                         to-playlist => { root.playlist-for-result(i); }
+                        radio => { root.radio-result(i); }
                     }
                 }
             }
@@ -722,6 +731,7 @@ export component MainWindow inherits Window {
                     add => { root.detail-last(i); }
                     like => { root.detail-like(i); }
                     to-playlist => { root.detail-to-playlist(i); }
+                    radio => { root.detail-radio(i); }
                     open => { root.detail-open(i); }
                 }
             }
@@ -761,6 +771,7 @@ export component MainWindow inherits Window {
                 spacing: 10px;
                 Heart { liked: root.now-liked; size: 34px; clicked => { root.like-now(); } }
                 VerticalLayout { alignment: center; Chip { text: "+ Playlist"; clicked => { root.playlist-for-now(); } } }
+                VerticalLayout { alignment: center; Chip { text: "Start radio"; clicked => { root.radio-now(); } } }
                 VerticalLayout { alignment: center; Chip { text: "Back to search"; clicked => { root.page = 0; } } }
             }
         }

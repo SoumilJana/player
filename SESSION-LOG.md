@@ -52,6 +52,15 @@ Format: date · what was done · decisions made · what's left open.
     (the same one as in Phase 3a), not Mote: with the window moved, every chip works.
   - *Left for later, on purpose:* covers on pages wait for the cover cache (3b.4), so pages don't each download
     pictures twice; station and mix cards are hidden until radio (3b.2).
+- **3b.2 (done):**
+  - *Planned:* playlist pages and song radio.
+  - *Done:* playlist pages had already come with 3b.1's page view, so 3b.2 was song radio ("Radio" on songs, "Start
+    radio" on now playing: the song plays at once, ~50 similar songs follow ~0.6 s later) plus loading long
+    playlists whole (100 songs per part; 317 songs in 2.6 s).
+  - *Why the extra work:* a 150-song playlist showed only 100 when checked.
+  - *Learned:* YouTube sometimes repeats a part of a long list (249 songs for 150, 1 in 5 loads): repeats dropped.
+    Radio answers carry a "more" token, kept in `Radio::more` for autoplay (3c). Greyed-out album tracks are hidden
+    (11 listed → 3 shown on one album, signed out); Prism swaps in playable copies, left for later.
 - Measured (release): playing minimized 0.056–0.070% CPU in quiet samples, 58–60 MB; startup 0.06–0.83 s; 21.9 MB.
   README Phase 3 entry with the "Compared with Phase 2" table.
 
@@ -64,7 +73,10 @@ Format: date · what was done · decisions made · what's left open.
 
 ### Open
 - [x] 3b.1: search tabs, album, playlist and artist pages, Back.
-- [ ] 3b.2 playlist pages done in 3b.1's page view; song radio left. 3b.3 Home and Explore. 3b.4 a capped cover cache.
+- [x] 3b.2: song radio; long playlists load whole (playlist pages came with 3b.1).
+- [ ] 3b.3 Home and Explore. 3b.4 a capped cover cache.
+- [ ] Greyed-out album tracks: swap in playable copies, as Prism does (later).
+- [ ] Save a YouTube playlist to the library (moved to 3d, with imports); top up a radio past ~50 songs (with 3c).
 - [ ] 3c: autoplay (moved from Phase 6, 2026-12-10).
 - [ ] 3d: playlist links (YouTube Music, Spotify, Apple), export files, matcher and review, "Bring your music".
 - [ ] 3e: optional YouTube Music and Spotify sign-in.
