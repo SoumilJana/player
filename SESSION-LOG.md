@@ -6,7 +6,7 @@ Format: date · what was done · decisions made · what's left open.
 
 ---
 
-## Session 5 · 2026-12-10: Phase 3c, autoplay
+## Session 5 · 2026-12-10: Phase 3c autoplay, 3d.1 links from other apps
 
 ### Done
 - **3c autoplay (done, checked in the app by the user):**
@@ -31,15 +31,44 @@ Format: date · what was done · decisions made · what's left open.
   - *Checked:* 51 tests pass (5 new unit tests, 1 new session test with sound); clippy clean. Live, "Yellow": four
     top-ups added 100 different songs, 0.47–0.65 s each. Release build 20.5 MB.
 
+- **Pushed** 3c (`5a55398`) to `origin`.
+- **3d.1 "Bring your music" by link (done, checked in the app by the user):**
+  - *Planned:* 3d as one step: links (YouTube Music, Spotify, Apple), export files, matching with review.
+  - *Done:* split into 3d.1 (links, the matcher, review, save) and 3d.2 (export files). *Why:* links stand alone and
+    are the quick path; each export format is its own reader.
+  - *Matcher:* `core/src/import/{keys,matcher}.rs` port Prism's `ImportKeys` and `TrackMatcher` (no regex crate;
+    `unicode-normalization` added for accents). Prism's `TrackMatcherTest` cases all pass. Left out: ISRC and the
+    explicit twin (we don't read the explicit badge).
+  - *Links:* `import/links.rs` recognises YouTube (`list=`, `browse/VL…`, `MPREb…`), Spotify (`open.spotify.com`,
+    `spotify:` URIs) and Apple Music links. YouTube goes through our client (no matching); Spotify through the public
+    embed page (`__NEXT_DATA__`, first 100 songs); Apple through the page's `serialized-server-data`.
+  - *Learned:* `RDCLAK…` playlists are YouTube Music's editorial ones (open to all); only other `RD…` ids are
+    personal mixes. Spotify's embed joins artists with ", ", which tells them apart from commas in names.
+    Apple album tracks carry no artist (the header has it).
+  - *Changed, and why:* reading Spotify playlists past 100 would need the embed page's anonymous token with
+    Spotify's private API. The permission check blocked that, rightly. Longer playlists come with export files
+    (3d.2) or sign-in (3e); the screen says so.
+  - *Screen:* "Bring music" in the header (page 6), link box, progress, filters (to check / not found / all),
+    choices per doubtful song with the best guess picked, "Save N songs as a playlist", "Play". A link pasted in
+    the search box opens it.
+  - *Measured live:* Spotify 50 songs 50 sure in 8.6 s; Spotify 100 (80s) 89 sure, 11 to check, 16.5 s; Apple 50 of
+    50 in 7.5 s; an Apple album 11 of 11; a YouTube playlist of 182 in 2.0 s. `examples/import.rs` runs it.
+
 ### Decisions
 - Top up at ≤ 2 songs left (Prism's threshold), 25 songs a batch.
+- Doubtful songs start with Mote's best guess picked (not left out), so "Save" is one click; the listener can change
+  or leave out each one.
 - An autoplay failure is shown only if the music has stopped for it. Otherwise it's retried at the next song.
 
 ### Open
 - [x] Check 3c in the app: the Settings switch (off removes the added songs), "Start radio" past 50 songs, a short
       queue ending into autoplay, gapless into the first added song.
 - [ ] A marker in the queue where autoplay's songs begin (Phase 4, Design).
-- [ ] 3d: imports. 3e: sign-in.
+- [x] Check 3d.1 in the app: paste a Spotify, an Apple Music and a YouTube Music link; check a doubtful song; save
+      and open the playlist; paste a link into the search box.
+- [ ] 3d.2: export files (Spotify data download incl. liked songs and playlists over 100, Google Takeout, Apple).
+- [ ] 3e: sign-in.
+- [ ] Search results: read the explicit badge, so the matcher can prefer the explicit twin as Prism does.
 
 ---
 

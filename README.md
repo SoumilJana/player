@@ -34,7 +34,7 @@ The full rules are in [RULES.md](RULES.md) and the plan is in [PLAN.md](PLAN.md)
 | 0. Setup | Toolchain, project skeleton, empty window, CI | 🟡 Nearly done (name chosen: Mote; installers next) |
 | 1. Audio core | Play files and URLs; meet the background targets | 🟡 Working; 1-hour test to finish |
 | 2. MVP | Search → play, queue, media keys, tray | ✅ Done on Windows (tray on macOS/Linux untested) |
-| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay); 3d next |
+| 3. Browse & library | Profiles, library, audio quality; Home and album/artist pages; imports from other apps; optional sign-in | 🟡 3a, 3b and 3c done (profiles, library, quality; search tabs, pages, radio, Home, Explore, cover cache; autoplay; 3d.1 links from other apps); 3d.2 next |
 | 4. Design | A big UI phase: a cool, polished look in the spirit of Prism and Spotify (cover rows, rich now playing, album-colour themes, motion) | ⚪ |
 | 5. Lyrics | Synced word-by-word lyrics | ⚪ |
 | 6. Sound | EQ, normalize, crossfade, DJ mode | ⚪ |
@@ -234,6 +234,42 @@ cache); **3c** autoplay (similar songs when the queue ends); **3d** bringing you
 export files, with a review of the matches); **3e** optional sign-in, last. Signed-out comes first so nothing
 needs an account.
 
+**What was done (3d.1, 2026-12-10): bringing your music, by link**
+- **"Bring music"** in the header opens a page with one box: paste a playlist or album link from YouTube Music,
+  Spotify or Apple Music. A link pasted into the search box works too. Mote reads the playlist, finds each song on
+  YouTube Music (four at a time), and lists only the doubtful ones to check. Each has up to three choices, Mote's
+  best guess picked, or "Leave it out". Then: "Save N songs as a playlist" (it opens in the Library) or "Play".
+- **The matcher** is a port of Prism's `TrackMatcher` and `ImportKeys`. It searches for "title main-artist" and holds
+  each result to the same artist, the same title (brackets and "feat." aside) and no knock-off (karaoke, cover, sped
+  up…). Within 3 s of the length is sure; further off, or another version (live, remix, a re-recording…), needs a
+  look. Prism's own test cases pass on it. Left out: ISRC search (no source here gives one) and preferring the
+  explicit twin (our search doesn't read the explicit badge yet).
+- **How each app is read, signed out:** YouTube Music through our own client, with no matching needed. Spotify
+  through its public embed page, the one a website shows, which lists the first 100 songs. Apple Music through its
+  public page, which carries the song list as JSON. No tokens are taken from these pages.
+- **Planned vs. done:** the plan had links and export files together as 3d. Now 3d.1 is links and 3d.2 is files.
+  **Why:** links work on their own and are the quick path; files are a separate reader per app. Also changed:
+  Spotify playlists over 100 songs. Reading past 100 without signing in would mean using the anonymous token from
+  Spotify's web page with its private API. The permission check blocked that when I tried, and it's right: that
+  isn't the user's own access. So longer playlists come with Spotify's export files (3d.2) or sign-in (3e), and the
+  page says so.
+- **Measured live (release build):**
+
+  | Link | Songs | Read | Matched | Sure | To check | Not found |
+  |---|---|---|---|---|---|---|
+  | Spotify, Today's Top Hits | 50 | 0.4 s | 8.6 s | 50 | 0 | 0 |
+  | Spotify, All Out 80s (100 shown) | 100 | 0.8 s | 16.5 s | 89 | 11 | 0 |
+  | Apple Music, Today's Hits | 50 | 0.5 s | 7.5 s | 50 | 0 | 0 |
+  | Apple Music, an album (11 songs) | 11 | 0.8 s | 2.5 s | 11 | 0 | 0 |
+  | YouTube Music, a 182-song playlist | 182 | 2.0 s | none needed | 182 | 0 | 0 |
+
+  The 11 to check on the 80s list are honest doubts: "Classic Version" re-recordings, or a top result 4–150 s
+  off. A wrong song never went in as sure.
+- **Background cost:** none. An import is one thread with four helpers while it runs, then nothing. Program 21.0 MB.
+- **Checked:** 17 new tests (text keys, Prism's matcher cases, recognising links, reading each page). 69 automated
+  tests in all; clippy clean. **Checked in the app** by the user: Spotify, Apple Music and YouTube Music links,
+  checking doubtful songs, saving to the Library, and a link pasted in the search box.
+
 **What was done (3c, 2026-12-10)**
 - **Autoplay:** when two songs or fewer are left after the one playing, Mote asks YouTube Music's radio for the last
   song in the queue and adds up to 25 similar songs, so the music doesn't stop. It's on by default, with an On/Off
@@ -383,7 +419,9 @@ costs little: a 45-minute run with the window closed stayed at **about 60 MB and
 time. Phase 3a gave it a name, **Mote**, and a memory: local profiles with likes, playlists and plays, and audio
 quality that follows the network, at the same ~60 MB and well under 0.1% CPU in the background. Phase 3b added
 browsing (search tabs, album, artist and playlist pages, Home, Explore, song radio, a cover cache), and 3c added
-autoplay, so the music keeps going when the queue ends. Next up: **3d**, bringing your music from other apps.
+autoplay, so the music keeps going when the queue ends. 3d.1 brings playlists over from YouTube Music, Spotify and
+Apple Music by pasting a link: 89–100% of songs matched for sure in tests, in seconds. Next up: **3d.2**, export files
+(Spotify's data download, Google Takeout, Apple Music).
 
 ---
 

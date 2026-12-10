@@ -3,6 +3,7 @@
 
 mod browse;
 mod covers;
+mod import;
 mod library;
 mod media;
 
@@ -78,6 +79,10 @@ struct App {
     collection: RefCell<Vec<Song>>,
     /// Songs waiting for "Add to playlist".
     pending: RefCell<Vec<Song>>,
+
+    // "Bring your music" (import.rs).
+    import: RefCell<Option<import::Import>>,
+    import_model: Rc<VecModel<ImportRow>>,
 }
 
 thread_local! {
@@ -168,9 +173,12 @@ fn main() -> Result<(), slint::PlatformError> {
         selected: Cell::new(0),
         collection: RefCell::default(),
         pending: RefCell::default(),
+        import: RefCell::default(),
+        import_model: Rc::new(VecModel::default()),
     });
     APP.with(|a| *a.borrow_mut() = Some(Rc::clone(&app)));
     wire_window(&app);
+    import::wire(&app);
     browse::wire(&app);
     wire_tray(&app);
     library::start(&app);
@@ -223,12 +231,23 @@ fn show_fatal(window: &MainWindow, message: &str) -> Result<(), slint::PlatformE
 fn wire_window(app: &Rc<App>) {
     let w = &app.window;
     w.on_search(|query| {
-        with_app(|app| app.search_timer.stop());
-        search(query.to_string());
+        let mut taken = false;
+        with_app(|app| {
+            app.search_timer.stop();
+            // A playlist link from another app, pasted where songs are searched: it's brought over instead.
+            taken = import::take_link(app, &query);
+        });
+        if !taken {
+            search(query.to_string());
+        }
     });
     w.on_search_typed(|query| {
         let query = query.to_string();
         with_app(|app| {
+            if import::take_link(app, &query) {
+                app.search_timer.stop();
+                return;
+            }
             if query.trim().chars().count() < 2 {
                 app.search_timer.stop();
                 return;

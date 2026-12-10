@@ -37,6 +37,15 @@ export struct CollectionRow {
     selected: bool,
 }
 
+// A song from another app being brought over. status: 0 found, 1 to check, 2 not found.
+export struct ImportRow {
+    title: string,
+    subtitle: string,
+    status: int,
+    choices: [string],  // up to three songs on YouTube Music, the best first
+    picked: int,        // which choice goes in; -1 left out
+}
+
 export struct ProfileRow {
     name: string,
     initial: string,
@@ -347,6 +356,59 @@ component CollectionItem inherits Rectangle {
     }
 }
 
+// One song of an import: what the other app called it, and what goes in its place.
+component ImportItem inherits Rectangle {
+    in property <ImportRow> line;
+    callback pick(int);
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.row-hover : transparent;
+    touch := TouchArea { }
+    HorizontalLayout {
+        padding: 6px;
+        spacing: 10px;
+        Text {
+            width: 74px;
+            text: root.line.status == 0 ? "Found" : root.line.status == 1 ? "Check" : "Not found";
+            color: root.line.status == 0 ? Theme.dim : Theme.warning;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 2;
+            alignment: center;
+            Text { text: root.line.title; color: Theme.text; font-size: 14px; overflow: elide; }
+            Text { text: root.line.subtitle; color: Theme.dim; font-size: 12px; overflow: elide; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 3;
+            alignment: center;
+            spacing: 4px;
+            if root.line.status == 0: Text {
+                text: root.line.choices[0];
+                color: Theme.dim;
+                font-size: 12px;
+                overflow: elide;
+            }
+            if root.line.status == 1: VerticalLayout {
+                spacing: 4px;
+                for c[i] in root.line.choices: HorizontalLayout {
+                    alignment: start;
+                    Chip { text: c; on: root.line.picked == i; clicked => { root.pick(i); } }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Chip { text: "Leave it out"; on: root.line.picked == -1; clicked => { root.pick(-1); } }
+                }
+            }
+            if root.line.status == 2: Text {
+                text: "Nothing like it on YouTube Music.";
+                color: Theme.faint;
+                font-size: 12px;
+            }
+        }
+    }
+}
+
 component QueueRow inherits Rectangle {
     in property <SongRow> song;
     callback play();
@@ -450,6 +512,22 @@ export component MainWindow inherits Window {
     in property <[CollectionRow]> playlist-choices;
     in-out property <bool> add-dialog;
     in property <string> add-dialog-title;
+
+    // Bring your music (page 6)
+    in-out property <string> import-link;
+    in-out property <string> import-name;   // the playlist it's saved as
+    in property <int> import-state;         // 0 waiting, 1 reading, 2 finding songs, 3 ready, 4 saved
+    in property <string> import-status;
+    in property <float> import-progress;
+    in property <[ImportRow]> import-rows;
+    in property <int> import-filter;        // 0 all, 1 to check, 2 not found
+    in property <[int]> import-counts: [0, 0, 0];
+    in property <int> import-going;         // songs that will be saved
+    callback import-start(string);
+    callback import-show(int);
+    callback import-pick(int, int);         // row, choice (-1: leave out)
+    callback import-save(string);
+    callback import-play();
 
     // Settings
     in property <int> quality;          // 0 auto, 1 high, 2 normal, 3 low
@@ -580,6 +658,10 @@ export component MainWindow inherits Window {
                     root.page = 3;
                     root.open-library();
                 }
+            }
+            Button {
+                text: "Bring music";
+                clicked => { root.page = 6; }
             }
             Button {
                 text: "Settings";
@@ -748,6 +830,61 @@ export component MainWindow inherits Window {
                     to-playlist => { root.detail-to-playlist(i); }
                     radio => { root.detail-radio(i); }
                     open => { root.detail-open(i); }
+                }
+            }
+        }
+
+        if root.page == 6: VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 10px;
+            vertical-stretch: 1;
+            Text { text: "Bring your music"; color: Theme.text; font-size: 20px; font-weight: 700; }
+            Text {
+                text: "Paste a playlist or album link from YouTube Music, Spotify or Apple Music (here or in the search box). Songs from Spotify and Apple Music are found on YouTube Music, and only the doubtful ones are left for you to check. The playlist must be public. Nothing is sent anywhere but to open the link and search YouTube Music.";
+                color: Theme.dim;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                link-box := LineEdit {
+                    text <=> root.import-link;
+                    placeholder-text: "https://open.spotify.com/playlist/…";
+                    accepted(text) => { root.import-start(text); }
+                }
+                Button {
+                    text: "Bring it over";
+                    enabled: root.import-state != 1 && root.import-state != 2;
+                    clicked => { root.import-start(link-box.text); }
+                }
+            }
+            Text { text: root.import-status; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+            if root.import-state == 2: Slider {
+                enabled: false;
+                minimum: 0;
+                maximum: 1;
+                value: root.import-progress;
+            }
+            if root.import-state == 3: HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout { alignment: center; Chip { text: "To check (" + root.import-counts[1] + ")"; on: root.import-filter == 1; clicked => { root.import-show(1); } } }
+                VerticalLayout { alignment: center; Chip { text: "Not found (" + root.import-counts[2] + ")"; on: root.import-filter == 2; clicked => { root.import-show(2); } } }
+                VerticalLayout { alignment: center; Chip { text: "All (" + root.import-counts[0] + ")"; on: root.import-filter == 0; clicked => { root.import-show(0); } } }
+                Rectangle { horizontal-stretch: 1; }
+                name-box := LineEdit {
+                    width: 220px;
+                    text <=> root.import-name;
+                    placeholder-text: "Playlist name";
+                }
+                VerticalLayout { alignment: center; Chip { text: "Save " + root.import-going + " songs as a playlist"; on: true; clicked => { root.import-save(name-box.text); } } }
+                VerticalLayout { alignment: center; Chip { text: "Play"; clicked => { root.import-play(); } } }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for r[i] in root.import-rows: ImportItem {
+                    line: r;
+                    pick(c) => { root.import-pick(i, c); }
                 }
             }
         }

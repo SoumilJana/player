@@ -23,7 +23,9 @@ fn main() {
     let mut more: Option<String> = None;
     for round in 1..=4 {
         let ask = Ask {
-            seed: seed.clone().unwrap_or_else(|| queue.last().unwrap().id.clone()),
+            seed: seed
+                .clone()
+                .unwrap_or_else(|| queue.last().unwrap().id.clone()),
             more: more.clone(),
             other_seeds: queue.iter().rev().take(3).map(|s| s.id.clone()).collect(),
             in_queue: queue.iter().map(|s| s.id.clone()).collect(),

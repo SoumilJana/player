@@ -3,6 +3,7 @@
 
 pub mod audio;
 pub mod autoplay;
+pub mod import;
 pub mod music;
 pub mod queue;
 pub mod session;
