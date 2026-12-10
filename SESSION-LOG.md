@@ -98,6 +98,11 @@ Format: date · what was done · decisions made · what's left open.
     `.with_window_classname("MoteSignIn")`. *Why my test missed it:* I only ran the window in a standalone example,
     with no Slint window to clash with. *Lesson:* a feature that adds a second windowing library has to be tested in the
     real app. `MOTE_TEST_SIGNIN=1` now opens the window three seconds after start; the app stayed up with it open.
+  - *Bug, found by the user after the sign-in was checked:* after switching profiles, Settings showed the last
+    profile's audio quality (Auto) while playback used the new one's saved High. `open_profile` set the quality on the
+    session but never redrew the Settings page, which was only drawn when opened. Fixed: `open_profile` calls
+    `show_settings`. *Why it went unseen:* every earlier check opened Settings after switching, or used one profile.
+    It was a display bug only. Same fix covers autoplay and the storage text.
   - *Changed, and why:* split into 3e.1 / 3e.2. Spotify goes through the listener's own developer app (RULES B4), not
     Prism's newer web-player-token sign-in (against Spotify's terms; the same private-token route was refused earlier
     this session). The sign-in is kept, not forgotten after one import as the Phase 3 note said: "your own Home"

@@ -348,6 +348,8 @@ fn open_profile(app: &Rc<App>, profile: &Profile) {
     *app.folder.borrow_mut() = Some(folder);
     let _ = app.profiles.borrow_mut().set_last(&profile.id);
     *app.profile.borrow_mut() = Some(profile.clone());
+    // The Settings page shows this profile's quality, autoplay and storage, not the last profile's.
+    show_settings(app);
     show_profile(app, profile);
     show_profiles(app);
     app.window.set_profile_screen(false);
